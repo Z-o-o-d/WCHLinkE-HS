@@ -1,0 +1,126 @@
+#include "probe.h"
+#include "ch32v30x.h"
+#include "ch32v30x_flash.h"
+#include <string.h>
+
+// Two erase blocks in our own application partition. A torn save leaves
+// the preceding record intact. The factory bootloader and option bytes are outside these blocks.
+#define FIRST 0x0801e000u
+#define SECOND 0x0801f000u
+#define MAGIC 0x4c450200u
+static uint32_t active, generation;
+static uint8_t defaults = 19, route = 2;
+
+static bool valid(unsigned bits) { return bits < 24; }
+
+static bool load_record(uint32_t addr)
+{
+    volatile const uint32_t *r = (volatile const uint32_t *)addr;
+    if ((r[0]&0xffffff00u) != MAGIC || !valid(r[0]&255) ||
+        r[2] != ~r[0] || r[3] != ~r[1]) return false;
+    if (active && (int32_t)(r[1]-generation) <= 0) return false;
+    defaults = r[0]&255;
+    generation = r[1];
+    active = addr;
+    return true;
+}
+
+static bool save(uint8_t bits)
+{
+    if (bits == defaults) return true;
+    uint32_t addr = active == FIRST ? SECOND : FIRST;
+    uint32_t record[] = {MAGIC | bits, generation+1, ~(MAGIC | bits), ~(generation+1)};
+    FLASH_Unlock();
+    bool ok = FLASH_ErasePage(addr) == FLASH_COMPLETE;
+    for (unsigned i=0; ok && i<4; i++)
+        ok = FLASH_ProgramWord(addr+4*i,record[i]) == FLASH_COMPLETE;
+    FLASH_Lock();
+    return ok && load_record(addr) && defaults == bits;
+}
+
+static void apply(uint8_t bits)
+{
+    if ((power_get() & ~(unsigned)bits) != 0) dap_reset();
+    route = bits >> 3;
+    if (bits & 4) rst_drive(true);
+    power_set(bits & 3);
+    if (!(bits & 4)) rst_drive(false);
+}
+
+void control_init(void)
+{
+    load_record(FIRST);
+    load_record(SECOND);
+    apply(defaults);
+}
+
+void routed_reset(unsigned source, bool high)
+{
+    if (route == source) rst_drive(!high);
+}
+
+bool reset_level(unsigned source) { return route != source || (GPIOC->INDR & 256); }
+bool reset_target(void)
+{
+    if (route != 1) return false;
+    rst_drive(true);
+    delay_us(1000);
+    rst_drive(false);
+    return true;
+}
+
+void report_state(uint8_t *dst, bool hs)
+{
+    memcpy(dst, "LEHS", 4);
+    dst[4] = 2;
+    dst[5] = power_get() | ((GPIOC->OUTDR & 256) ? 0 : 4) | (route << 3);
+    dst[6] = defaults | (hs ? 128 : 0);
+    dst[7] = (GPIOC->INDR & 256) ? 1 : 0;
+}
+
+// LinkE-R0-1v3: same boot selection record used by the two supplied
+// WCH firmwares. Preserve every other byte, including the RV/ARM setting.
+static bool pending_iap;
+static bool arm_iap(void)
+{
+    const uint32_t addr = 0x08037f00u;
+    uint32_t image[64];
+    uint8_t *b = (uint8_t *)image;
+    memcpy(image,(const void *)addr,sizeof(image));
+    if (memcmp(b+8,"@WCH",4) || b[13]!=0x5a) return false;
+    b[13] = 0xa5;
+    FLASH_Unlock_Fast();
+    FLASH_ErasePage_Fast(addr);
+    FLASH_ProgramPage_Fast(addr,image);
+    FLASH_Lock_Fast();
+    pending_iap = !memcmp((const void *)addr,image,sizeof(image));
+    return pending_iap;
+}
+
+void finish_control(void)
+{
+    if (!pending_iap) return;
+    delay_us(25000);
+    port_enable(false);
+    USBHSD->CONTROL = USBHS_UC_CLR_ALL | USBHS_UC_RESET_SIE;
+    delay_us(50000);
+    NVIC_SystemReset();
+    for (;;) {}
+}
+
+bool control_request(const uint8_t *p)
+{
+    if (memcmp(p,"LEHS",4) || p[4] != 2 || p[7] != (0x5a ^ p[5] ^ p[6])) return false;
+    switch (p[6]) {
+    case 1: if (!valid(p[5])) return false; apply(p[5]); return true;
+    case 2: return valid(p[5]) && save(p[5]);
+    case 0x49: return p[5] == 0xa5 && arm_iap();
+    case 3:
+        if (!p[5] || p[5] > 50) return false;
+        rst_drive(true);
+        delay_us(p[5]*1000);
+        rst_drive(false);
+        return true;
+    default: return false;
+    }
+}

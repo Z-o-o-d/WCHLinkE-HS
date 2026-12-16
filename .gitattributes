@@ -1,0 +1,10 @@
+* text=auto
+*.bin binary
+*.exe binary
+*.dll binary
+*.pdf binary
+*.sys binary
+*.CAT binary
+dist/WCH/** binary
+dist/OpenOCD-RV/** binary
+cmsis/** -whitespace
