@@ -16,16 +16,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Fetch WCH CH32V307 EVT
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: openwch/ch32v307
-          ref: 8b3699d9e4eafc3102e382b74266a1165a2bb584
-          path: WCHLink-Mul/build/sdk
-          persist-credentials: false
-          sparse-checkout: |
-            EVT/EXAM/SRC
-            EVT/EXAM/USB/USBHS/DEVICE/CH372Device/User
       - name: Verify and extract xPack RISC-V GCC
         shell: pwsh
         run: |
@@ -37,10 +27,9 @@ jobs:
         shell: pwsh
         run: |
           $gcc = "$env:RUNNER_TEMP/xpack-riscv-none-elf-gcc-13.2.0-2/bin/riscv-none-elf-"
-          $exam = (Resolve-Path WCHLink-Mul/build/sdk/EVT/EXAM).Path
           # Ephemeral runners use a separate sequence. Re-running a run retains its version.
           Set-Content WCHLink-Mul/VERSION "2.0.$([long]$env:GITHUB_RUN_NUMBER - 1)" -Encoding ascii
-          ./WCHLink-Mul/build.ps1 -Gcc $gcc -Exam $exam
+          ./WCHLink-Mul/build.ps1 -Gcc $gcc
           ./PCSoftware/build-host.ps1
           ./PCSoftware/check.ps1
           $version = (Get-Content WCHLink-Mul/VERSION -Raw).Trim()
@@ -55,41 +44,25 @@ jobs:
           if-no-files-found: error
 
   openocd:
-    name: WCHLinkExHPM OpenOCD for Windows x64
+    name: In-tree OpenOCD for Windows x64
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
-      - name: Preserve Unix line endings for Autotools
-        run: git config --global core.autocrlf false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Checkout HPM OpenOCD sources
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install compiler only
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
-          repository: Z-o-o-d/WCHLinkExHPM
-          ref: 6f65b9c192a7c929b771d83f43cbeb42a0984d7d
-          path: source
-          persist-credentials: false
-      - name: Checkout the pinned Jim Tcl submodule
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: msteveb/jimtcl
-          ref: f160866171457474f7c4d6ccda70f9b77524407e
-          path: source/jimtcl
-          persist-credentials: false
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            base-devel git autoconf-wrapper automake-wrapper libtool texinfo
-            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-hidapi
-            mingw-w64-ucrt-x86_64-libftdi mingw-w64-ucrt-x86_64-libjaylink
-      - name: Compile and smoke-test OpenOCD
-        shell: msys2 {0}
-        run: bash Openocd/build-windows.sh source out/OpenOCD
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Build OpenOCD and all four transport DLLs from the checkout
+        shell: pwsh
+        env:
+          MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          ./Openocd/build-windows.ps1 -Gcc "$env:MSYS_ROOT/mingw64/bin/gcc.exe" -Destination out/OpenOCD
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: OpenOCD-windows-x64
@@ -129,7 +102,7 @@ jobs:
           Expand-Archive dist/packages/LinkE-HS-Windows.zip -DestinationPath verify
           ./verify/LinkE-HS/linkectl.exe lookup WCH-SDI 0x4172052D
           if ($LASTEXITCODE) {throw 'CLI test failed'}
-          ./verify/LinkE-HS/OpenOCD/openocd.exe -f verify/LinkE-HS/linke.cfg -c 'shutdown'
+          ./Openocd/test-windows.ps1 -Directory verify/LinkE-HS/OpenOCD
       - name: Publish an immutable version tag
         shell: pwsh
         env:

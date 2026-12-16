@@ -9,3 +9,8 @@ WCHLink-Mul/VERSION text eol=lf
 *.sys binary
 *.CAT binary
 WCHLink-Mul/src/cmsis/** -whitespace
+# Preserve upstream LF shell scripts, patch context and imported source bytes.
+Openocd/source/** -text -whitespace
+Openocd/third_party/** -text -whitespace
+WCHLink-Mul/vendor/** -text -whitespace
+Openocd/windows/** text eol=lf -whitespace

@@ -1,5 +1,5 @@
 param(
-    [string]$Exam = "$env:USERPROFILE\Documents\EVT\CH32V307EVT\EXAM",
+    [string]$Exam = "$PSScriptRoot\vendor\CH32V307\EXAM",
     [string]$Gcc = 'C:\MounRiver\MounRiver_Studio3\resources\app\resources\win32\components\WCH\Toolchain\RISC-V Embedded GCC12\bin\riscv-wch-elf-'
 )
 $ErrorActionPreference='Stop'

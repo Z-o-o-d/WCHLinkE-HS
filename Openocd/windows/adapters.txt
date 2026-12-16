@@ -1,0 +1,28 @@
+angie jtag
+arm-jtag-ew jtag
+ch347 jtag swd
+cklink jtag
+cmsis-dap jtag swd
+dummy jtag
+esp_usb_jtag jtag
+ft232r jtag
+ftdi jtag swd
+hla jtag swd
+jlink jtag swd
+jtag_dpi jtag
+jtag_vpi jtag
+kitprog swd
+opendous jtag
+openjtag jtag
+osbdm jtag
+presto jtag
+remote_bitbang jtag swd
+rlink jtag
+st-link jtag swd swim
+ulink jtag
+usb_blaster jtag
+usbprog jtag
+vdebug jtag swd
+vsllink jtag swd
+xds110 jtag swd
+xvc jtag

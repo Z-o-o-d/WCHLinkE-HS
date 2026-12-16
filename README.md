@@ -274,14 +274,16 @@ p.SaveDefaults(settings);
 | `SHA256SUMS` | 用 `Get-FileHash .\LinkE-HS-Windows.zip` 比对下载文件 |
 | GitHub 自动生成的 Source code | 二次开发。构建输出 `dist/` 不再进入 Git |
 
-构建固定了 [WCH EVT](https://github.com/openwch/ch32v307/tree/8b3699d9e4eafc3102e382b74266a1165a2bb584)、[HPM OpenOCD](https://github.com/Z-o-o-d/WCHLinkExHPM/tree/6f65b9c192a7c929b771d83f43cbeb42a0984d7d) 和 [Jim Tcl](https://github.com/msteveb/jimtcl/tree/f160866171457474f7c4d6ccda70f9b77524407e) 的源码版本。固件使用校验过 SHA-256 的 xPack RISC-V GCC 13.2，执行 IAP 应用头与版本检查。上位机使用 .NET Framework 编译，并检查所有芯片 ID 规则。OpenOCD 使用 [MSYS2](https://github.com/msys2/setup-msys2) 编译，离线检查 CMSIS-DAP 和 hpm_xpi 驱动。云端检查不包含实板烧录。
+固件和 OpenOCD 均直接使用本仓库的源码。WCH SDK、Jim Tcl、libusb、HIDAPI、libftdi 和 libjaylink 随仓库固定，无需初始化 submodule。CI 只为编译环境准备工具链，包含校验过 SHA-256 的 xPack RISC-V GCC 13.2 和 MinGW-w64 GCC。编译流程不需要另一个项目目录。
+
+[OpenOCD 子项目](Openocd/README.md) 使用保留 HPM XPI 和 CH347 的 0.12.0+dev 源码，保留 28 个适配器，包含 CMSIS-DAP HID、USB bulk、TCP、J-Link、FTDI 和 ST-Link。发布前检查 IAP 应用头、固件版本和 241 条芯片 ID 规则，解压后再次测试驱动列表和 Flash 配置。已实测的板卡范围见[接口表](#接口与实测范围)。驱动注册检查无法代替每款硬件的实测。
 
 ## 目录说明
 
 | 位置 | 用途 | 常用入口 |
 | --- | --- | --- |
 | [WCHLink-Mul](WCHLink-Mul/) | CH32V305 探针固件、USB 和调试协议 | [构建](WCHLink-Mul/build.ps1) · [版本](WCHLink-Mul/VERSION) |
-| [Openocd](Openocd/) | HPM OpenOCD 构建脚本、接口与板级配置 | [Windows 构建](Openocd/build-windows.sh) · [JTAG](Openocd/linke.cfg) · [SWD](Openocd/swd.cfg) · [SDI](Openocd/wch-sdi.cfg) |
+| [Openocd](Openocd/) | OpenOCD 独立子项目、四个库的源码、接口与板级配置 | [独立构建](Openocd/README.md) · [JTAG](Openocd/linke.cfg) · [SWD](Openocd/swd.cfg) · [SDI](Openocd/wch-sdi.cfg) |
 | [PCSoftware](PCSoftware/) | C# 窗口、命令行、类库、ID 表和回归测试 | [构建](PCSoftware/build-host.ps1) · [芯片表](PCSoftware/data/chip-id.csv) · [检查](PCSoftware/check.ps1) |
 | `dist/` | 仅本地生成。放置可运行文件、固件、OpenOCD、可选原厂工具和 packages 压缩包 | 初次使用直接下载 [Windows 版](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest) |
 
@@ -299,7 +301,7 @@ p.SaveDefaults(settings);
 
 ## 本地构建和依赖
 
-在源码根目录运行 PowerShell 7。默认固件工具链为 MounRiver RISC-V Embedded GCC12，可用 `-Exam` 指定 CH32V307EVT 的 EXAM 目录，用 `-Gcc` 指定含结尾连字符的 GCC 工具前缀。上位机依赖 Windows .NET Framework 4.x 的 csc.exe。
+在源码根目录运行 PowerShell 7。固件默认使用仓库中的 [CH32V307 EVT 文件](WCHLink-Mul/vendor/CH32V307/EXAM/) 和本机 MounRiver RISC-V Embedded GCC12。需要其他版本时可用 `-Exam` 指定 CH32V307EVT 的 EXAM 目录，用 `-Gcc` 指定含结尾连字符的 GCC 工具前缀。上位机依赖 Windows .NET Framework 4.x 的 csc.exe。
 
 ```powershell
 .\WCHLink-Mul\build.ps1
@@ -309,10 +311,10 @@ p.SaveDefaults(settings);
 .\PCSoftware\package-wch.ps1
 ```
 
-OpenOCD 可从 Windows 发行包复制到 `dist/OpenOCD`，也可按工作流安装 MSYS2 依赖后，在源码根目录的 MSYS2 终端运行以下命令。传入的 WCHLinkExHPM 源码目录需已检出对应的 jimtcl 子模块。
+OpenOCD 可从 Windows 发行包复制到 `dist/OpenOCD`，也可自行编译。安装 64 位 MinGW-w64 GCC、CMake、Ninja 和 Python 3 后，从仓库根目录运行以下命令。无需另行克隆 OpenOCD 或安装 USB 开发库。
 
-```bash
-bash Openocd/build-windows.sh ../WCHLinkExHPM dist/OpenOCD
+```powershell
+.\Openocd\build-windows.ps1
 ```
 
 准备好 OpenOCD 且已提交源码后，运行 `.\PCSoftware\package.ps1` 在 `dist/packages` 生成源码 ZIP、Windows ZIP、独立 BIN 和 SHA256SUMS。打包按明确的文件清单进行，不收集本机 WCH 目录、stage、测试日志或目标板回读。目标板 HEX、ELF 和 BIN 请保存在仓库外。
