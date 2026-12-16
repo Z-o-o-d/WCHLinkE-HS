@@ -2,12 +2,16 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Fa-f0-9]{10}$')][string]$Id,
     [string]$Image,
-    [string]$OpenOcd = "$PSScriptRoot/../dist/OpenOCD/openocd.exe",
-    [string]$Scripts = "$PSScriptRoot/../../HighPerformRemoteIO/buildtool/toolchain/sdk_env_v1.12.1/hpm_sdk/boards/openocd",
+    [string]$OpenOcd,
+    [string]$Scripts = "$PSScriptRoot/hpm",
     [switch]$Write
 )
 $ErrorActionPreference='Stop'
 $Id=$Id.ToUpperInvariant()
+if (!$OpenOcd) {
+    $OpenOcd="$PSScriptRoot/OpenOCD/openocd.exe"
+    if (!(Test-Path -LiteralPath $OpenOcd)) { $OpenOcd="$PSScriptRoot/../dist/OpenOCD/openocd.exe" }
+}
 $exe=(Resolve-Path -LiteralPath $OpenOcd).Path
 $cfg=(Resolve-Path -LiteralPath $Scripts).Path
 if($Write) {

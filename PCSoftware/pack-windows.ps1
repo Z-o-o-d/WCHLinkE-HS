@@ -10,6 +10,11 @@ try {
         Copy-Item -LiteralPath "dist/$file" -Destination $app
     }
     Copy-Item PCSoftware/package-wch.ps1,Openocd/flash-hpm5e31.ps1,Openocd/hpm5e31_ec_io.cfg "$app/"
+    New-Item -ItemType Directory -Force "$app/hpm/soc" | Out-Null
+    Copy-Item Openocd/hpm/LICENSE "$app/hpm/"
+    foreach ($cfg in 'hpm5e00.cfg','hpm_common.cfg','hpm_common_csr.cfg','hpm_reset.cfg') {
+        Copy-Item -LiteralPath "Openocd/hpm/soc/$cfg" -Destination "$app/hpm/soc/"
+    }
     # The portable ZIP does not contain the source directories linked by README.
     $ref=if ($env:GITHUB_SHA -match '^[a-f0-9]{40}$') {$env:GITHUB_SHA} else {'main'}
     $repo="https://github.com/Z-o-o-d/WCHLinkE-HS"

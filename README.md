@@ -134,15 +134,16 @@ $ctl = '.\linkectl.exe'
 
 ## 给 HPM5E31 烧录应用
 
-只下载了 Windows 整包时，可在解压后的程序目录直接扫描。把脚本目录换成本机 HPM SDK 的路径，目录下应有 `soc/hpm5e00.cfg`。
+Windows 整包已附带 [HPM5E00 配置](Openocd/hpm/soc/)和 HPM XPI 驱动，不需要另装 HPM SDK。连接 GND、TCK、TMS、TDI、TDO，确认目标板供电。在解压后的 LinkE-HS 目录执行以下命令，按实际探针 ID 选择。默认仅扫描，只有加上 `-Write` 才会烧录。
 
 ```powershell
-.\flash-hpm5e31.ps1 -Id AEDF581EB6 -OpenOcd .\OpenOCD\openocd.exe -Scripts C:\hpm_sdk\boards\openocd
+.\flash-hpm5e31.ps1 -Id AEDF581EB6
+.\flash-hpm5e31.ps1 -Id B235087A48
 ```
 
-以下开发示例从源码根目录执行。将 Windows 包内的 `LinkE-HS` 目录放在源码根目录并改名为 `dist`，或自行构建。仅使用 OpenOCD 命令的用户也可在发行目录中执行，去掉路径中的 `dist/` 前缀。
+**新版双板复测**　2026-12-16，探针 v2.0.0 在 3750 kHz 下分别用新编译的 OpenOCD 和原 HPM 工具连接两块板。两版均读到 `0x1000563D`、XLEN 32 和 `misa=0x4094112d`。两颗 CPU 都处于 running，配置中的两个 hpm_xpi Flash bank 均成功注册。本次只检查连接，未擦写目标。
 
-连接公共 GND、TCK、TMS、TDI、TDO，确认目标板供电。下列脚本使用发行包中的 HPM OpenOCD、SDK 的 soc/hpm5e00.cfg 和仓库内的 hpm5e31_ec_io.cfg。默认使用 dist/OpenOCD 及本机 HighPerformRemoteIO/buildtool/toolchain 里的 HPM SDK。单独克隆后，传入 `-OpenOcd` 指定 EXE，`-Scripts` 指定包含 soc 子目录的 hpm_sdk/boards/openocd。
+以下示例从源码根目录运行。将发行包内的 `LinkE-HS` 目录放到仓库根目录并改名为 `dist`，或自行构建。脚本支持用 `-OpenOcd` 覆盖 EXE 路径，或用 `-Scripts` 指定另一个包含 soc 子目录的配置目录。
 
 ```powershell
 # 只扫描，预期 0x1000563d

@@ -28,6 +28,8 @@
 
 本项目保留已验证的 HPM 分支。官方 v0.12.0 缺少这套 hpm_xpi Flash 驱动和 CH347 适配器。当前 Windows 构建使用 [CMakeLists.txt](CMakeLists.txt) 以及 [Windows 配置](windows/)，源文件列表来自已通过测试的 MinGW 构建。内置 Tcl 脚本在编译时从源文件生成。保留上游许可证，去除了无关的示例二进制、嵌套 CI 和预编译镜像。ULINK 和 ANGIE 等需要额外设备固件的适配器仍可能需要自行提供相应文件。
 
+[hpm/soc](hpm/soc/) 收录 HPM SDK v1.12.1 中本板所需的 4 个 Tcl 配置文件，保留 [HPMicro BSD-3-Clause 许可](hpm/LICENSE)。
+
 ## 维护
 
 升级源码时同时复核 [源文件列表](windows/sources.cmake)、[OpenOCD 配置](windows/openocd/config.h)、Jim Tcl 的静态扩展和各库版本。版本固定在当前主仓库提交内，构建不跟踪上游分支。默认保留原有的 28 个适配器配置，变更驱动集合时须复核测试基准。项目的接口和板卡配置保存在本目录顶层，通用 Tcl 配置位于 source/tcl。
