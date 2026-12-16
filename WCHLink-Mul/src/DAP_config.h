@@ -51,7 +51,7 @@ static inline uint8_t dap_string(char *dst,const char *src) {
 #define DAP_GetVendorString(p) dap_string(p,VENDOR)
 #define DAP_GetProductString(p) dap_string(p,PRODUCT)
 #define DAP_GetSerNumString(p) dap_string(p,serial)
-#define DAP_GetProductFirmwareVersionString(p) dap_string(p,"1.0")
+#define DAP_GetProductFirmwareVersionString(p) dap_string(p,LINKE_VERSION)
 #define DAP_GetTargetDeviceVendorString(p) 0
 #define DAP_GetTargetDeviceNameString(p) 0
 #define DAP_GetTargetBoardVendorString(p) 0

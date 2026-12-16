@@ -1,0 +1,43 @@
+# Build a portable bundle from an explicit list. Never archive the entire dist directory.
+$ErrorActionPreference='Stop'
+Push-Location (Split-Path -Parent $PSScriptRoot)
+try {
+    $stage=Join-Path $PSScriptRoot ("build/package-"+[guid]::NewGuid().ToString("N"))
+    $app=Join-Path $stage 'LinkE-HS'
+    New-Item -ItemType Directory -Force "$app/OpenOCD","$app/licenses",dist/packages | Out-Null
+    foreach ($file in 'LinkE-HS.bin','LinkE-Switcher.exe','LinkE.dll','linkectl.exe','chip-id.csv',
+                      'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
+        Copy-Item -LiteralPath "dist/$file" -Destination $app
+    }
+    Copy-Item PCSoftware/package-wch.ps1,Openocd/flash-hpm5e31.ps1,Openocd/hpm5e31_ec_io.cfg "$app/"
+    # The portable ZIP does not contain the source directories linked by README.
+    $ref=if ($env:GITHUB_SHA -match '^[a-f0-9]{40}$') {$env:GITHUB_SHA} else {'main'}
+    $repo="https://github.com/Z-o-o-d/WCHLinkE-HS"
+    $readme=Get-Content README.md -Raw -Encoding utf8
+    $readme=$readme -replace '\]\(((?:WCHLink-Mul|Openocd|PCSoftware)/)\)', ("]($repo/tree/$ref/"+'$1)')
+    $readme=$readme -replace '\]\(((?:WCHLink-Mul|Openocd|PCSoftware|\.github)/[^)]+)\)', ("]($repo/blob/$ref/"+'$1)')
+    Set-Content "$app/README.md" $readme -Encoding utf8
+    Copy-Item WCHLink-Mul/src/cmsis/LICENSE "$app/licenses/CMSIS-DAP.txt"
+    Copy-Item dist/OpenOCD/openocd.exe,dist/OpenOCD/*.dll "$app/OpenOCD/"
+    foreach ($name in 'scripts','COPYING','LICENSES') {
+        $path="dist/OpenOCD/$name"
+        if (Test-Path -LiteralPath $path) {Copy-Item -LiteralPath $path -Destination "$app/OpenOCD/" -Recurse}
+    }
+    $fw=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$app/LinkE-HS.bin"))
+    if ($fw -notmatch 'LinkE-HS v(2\.0\.\d+) \| Docs: '){throw 'Unversioned binary'}
+    $version=$Matches[1]
+    Set-Content "$app/VERSION" $version -Encoding ascii
+    foreach ($file in Get-ChildItem -LiteralPath $app -File -Recurse) {
+        if ($file.Extension -match '^\.(hex|ihex|bin|elf|log|axf|s19|srec|dump|map|dfu)$' -and $file.FullName -ne "$app\LinkE-HS.bin") {
+            throw "Unexpected file in release: $($file.Name)"
+        }
+    }
+    $zip=Join-Path (Resolve-Path dist/packages).Path 'LinkE-HS-Windows.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage,"$stage.zip")
+    Copy-Item -LiteralPath "$stage.zip" -Destination $zip -Force
+    Copy-Item dist/LinkE-HS.bin dist/packages/LinkE-HS.bin -Force
+    Get-FileHash $zip,dist/packages/LinkE-HS.bin | ForEach-Object {
+        "$($_.Hash)  $(Split-Path $_.Path -Leaf)"
+    } | Set-Content dist/packages/SHA256SUMS -Encoding ascii
+    Write-Host "Packaged LinkE-HS v$version"
+} finally { Pop-Location }

@@ -1,0 +1,150 @@
+name: Build LinkE-HS and OpenOCD
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: LinkE-HS firmware and Windows tools
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Fetch WCH CH32V307 EVT
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: openwch/ch32v307
+          ref: 8b3699d9e4eafc3102e382b74266a1165a2bb584
+          path: WCHLink-Mul/build/sdk
+          persist-credentials: false
+          sparse-checkout: |
+            EVT/EXAM/SRC
+            EVT/EXAM/USB/USBHS/DEVICE/CH372Device/User
+      - name: Verify and extract xPack RISC-V GCC
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP/gcc.zip"
+          curl.exe -fsSL --retry 3 -o $archive 'https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v13.2.0-2/xpack-riscv-none-elf-gcc-13.2.0-2-win32-x64.zip'
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '28ce9f0cfa09f8d4c638a59fb4e17e3f61c80c47e46f11b2ba505a2a3db602f8') {throw 'GCC checksum mismatch'}
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+      - name: Build firmware, switcher and CLI, then check outputs
+        shell: pwsh
+        run: |
+          $gcc = "$env:RUNNER_TEMP/xpack-riscv-none-elf-gcc-13.2.0-2/bin/riscv-none-elf-"
+          $exam = (Resolve-Path WCHLink-Mul/build/sdk/EVT/EXAM).Path
+          # Ephemeral runners use a separate sequence. Re-running a run retains its version.
+          Set-Content WCHLink-Mul/VERSION "2.0.$([long]$env:GITHUB_RUN_NUMBER - 1)" -Encoding ascii
+          ./WCHLink-Mul/build.ps1 -Gcc $gcc -Exam $exam
+          ./PCSoftware/build-host.ps1
+          ./PCSoftware/check.ps1
+          $version = (Get-Content WCHLink-Mul/VERSION -Raw).Trim()
+          "PROBE_VERSION=$version" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path out | Out-Null
+          Copy-Item dist/LinkE-HS.bin,dist/LinkE-Switcher.exe,dist/linkectl.exe,dist/LinkE.dll,dist/chip-id.csv,dist/*.cfg,WCHLink-Mul/VERSION,README.md out
+          Get-ChildItem out -File | Get-FileHash | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content out/SHA256SUMS -Encoding ascii
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: LinkE-HS-v${{ env.PROBE_VERSION }}-windows
+          path: out/
+          if-no-files-found: error
+
+  openocd:
+    name: WCHLinkExHPM OpenOCD for Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - name: Preserve Unix line endings for Autotools
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Checkout HPM OpenOCD sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Z-o-o-d/WCHLinkExHPM
+          ref: 6f65b9c192a7c929b771d83f43cbeb42a0984d7d
+          path: source
+          persist-credentials: false
+      - name: Checkout the pinned Jim Tcl submodule
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: msteveb/jimtcl
+          ref: f160866171457474f7c4d6ccda70f9b77524407e
+          path: source/jimtcl
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel git autoconf-wrapper automake-wrapper libtool texinfo
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-hidapi
+            mingw-w64-ucrt-x86_64-libftdi mingw-w64-ucrt-x86_64-libjaylink
+      - name: Compile and smoke-test OpenOCD
+        shell: msys2 {0}
+        run: bash Openocd/build-windows.sh source out/OpenOCD
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: OpenOCD-windows-x64
+          path: out/OpenOCD/
+          if-no-files-found: error
+
+  release:
+    name: Publish Windows bundle and firmware
+    needs: [probe, openocd]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: linke-hs-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: LinkE-HS-v2.0.${{ github.run_number }}-windows
+          path: dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: OpenOCD-windows-x64
+          path: dist/OpenOCD
+      - name: Assemble and test release
+        shell: pwsh
+        run: |
+          if ((Get-Content dist/VERSION -Raw).Trim() -ne "2.0.$env:GITHUB_RUN_NUMBER") {throw 'Unexpected firmware version'}
+          Copy-Item dist/VERSION WCHLink-Mul/VERSION
+          ./PCSoftware/check.ps1
+          ./PCSoftware/pack-windows.ps1
+          Expand-Archive dist/packages/LinkE-HS-Windows.zip -DestinationPath verify
+          ./verify/LinkE-HS/linkectl.exe lookup WCH-SDI 0x4172052D
+          if ($LASTEXITCODE) {throw 'CLI test failed'}
+          ./verify/LinkE-HS/OpenOCD/openocd.exe -f verify/LinkE-HS/linke.cfg -c 'shutdown'
+      - name: Publish an immutable version tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v2.0.$env:GITHUB_RUN_NUMBER"
+          $files = @('dist/packages/LinkE-HS-Windows.zip','dist/packages/LinkE-HS.bin','dist/packages/SHA256SUMS')
+          $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE) {throw 'Could not check existing tag'}
+          $existing = $tags | Where-Object { $_.ref -eq "refs/tags/$tag" }
+          if ($existing -and $existing.object.sha -ne $env:GITHUB_SHA) {throw 'Tag belongs to another commit'}
+          if ($existing) {
+            gh release view $tag --json url
+            if ($LASTEXITCODE) {throw 'Tag already exists without a release'}
+          } else {
+            $notes = "Windows 用户请下载 LinkE-HS-Windows.zip，包含上位机、固件和 HPM OpenOCD。仅升级探针可下载 LinkE-HS.bin。首次使用请先阅读 README 的供电说明。"
+            gh release create $tag @files --target $env:GITHUB_SHA --title "LinkE-HS $tag" --notes $notes
+          }

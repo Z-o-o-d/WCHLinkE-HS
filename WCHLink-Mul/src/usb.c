@@ -18,8 +18,8 @@ static unsigned remaining;
 static uint8_t scratch[160];
 
 // Basic USB inventories expose iManufacturer even when they skip configurations.
-// Keep the product, serial, interface names and DAP_Info strings stable.
-#define USB_MAKER VENDOR " | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS"
+// The full patch number is in iManufacturer and DAP_Info 0x09.
+#define USB_MAKER VENDOR " v" LINKE_VERSION " | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS"
 #define USB_FEATURES "CMSIS-DAP v2 / SWD / JTAG / WCH-SDI / UART / HID Power + RST"
 static const char *const strings[] = {
     USB_MAKER, PRODUCT, serial, "CMSIS-DAP v2", "LinkE-HS Power", USB_FEATURES
@@ -29,7 +29,7 @@ _Static_assert(2 + 2 * sizeof(USB_MAKER) <= sizeof(scratch), "USB manufacturer t
 _Static_assert(2 + 2 * sizeof(USB_FEATURES) <= sizeof(scratch), "USB configuration too long");
 
 static const uint8_t device[] = {
-    18,1,0,2,0xef,2,1,64, LOHI(0x1209),LOHI(0x0001),0,1,1,2,3,1
+    18,1,0,2,0xef,2,1,64, LOHI(0x1209),LOHI(0x0001),LOHI(0x0200),1,2,3,1
 };
 static const uint8_t qualifier[] = {10,6,0,2,0xef,2,1,64,1,0};
 static const uint8_t report[] = {

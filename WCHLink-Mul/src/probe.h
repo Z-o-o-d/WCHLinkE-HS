@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #define PRODUCT "LinkE-HS CMSIS-DAP"
 #define VENDOR "LinkE-HS"
-#define VERSION "2.1.0"
+#include "firmware_version.h"
 extern char serial[11];
 extern uint32_t probe_uid[3];
 void board_init(void);

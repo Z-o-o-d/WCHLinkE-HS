@@ -20,7 +20,7 @@ namespace LinkE {
                     case "detect-rv": ChipDetector.DetectRv(Console.WriteLine); return 0;
                     case "list":
                         Console.WriteLine(Switcher.Devices());
-                        foreach(var item in Probe.Find()) Console.WriteLine(item);
+                        foreach(var item in Probe.Find()) Console.WriteLine(item+"  "+item.VersionLabel);
                         return 0;
                     case "identify-iap": LinkIap.Identify(); return 0;
                     case "flash": LinkIap.Update(a[1],Console.WriteLine); return 0;
@@ -35,7 +35,7 @@ namespace LinkE {
                 switch(a[0]) {
                     case "detect": ChipDetector.Detect(p,a[2],Console.WriteLine); break;
                     case "iap": p.EnterIap(); Console.WriteLine("IAP OK"); break;
-                    case "read": Console.WriteLine(p.Read()); break;
+                    case "read": Console.WriteLine(p.VersionLabel+" | "+p.Read()); break;
                     case "pulse": Console.WriteLine(p.Pulse(int.Parse(a[2]))); break;
                     case "apply": case "save":
                         if(a.Length!=6 || !a.Skip(2).Take(3).All(x=>x=="0"||x=="1")) throw new ArgumentException("V33 V5 RST_LOW must be 0/1");
@@ -104,10 +104,23 @@ namespace LinkE {
             return p;
         }
         void Read() {
+            Text="LinkE-HS   |   下载器管理   |   "+Selected()+"   "+Selected().VersionLabel;
             var state=Selected().Read(); ShowCurrent(state.Current); edit.Show(state.Current); boot.Show(state.Defaults);
-            Log(Selected().ToString()+"  "+(state.HighSpeed?"USB High Speed":"USB Full Speed")+"    PC8 采样 "+(state.PinHigh?"高":"低"));
+            Log(Selected()+"  "+Selected().VersionLabel+"  "+(state.HighSpeed?"USB High Speed":"USB Full Speed")+"    PC8 采样 "+(state.PinHigh?"高":"低"));
+        }
+        static string ImageLabel() {
+            var version=Firmware.ImageVersion();
+            return "LinkE-HS "+(version==null?"版本未知":"v"+version)+"  ·  SWD / JTAG / SDI";
         }
         void RefreshList() {
+            Text="LinkE-HS   |   下载器管理";
+            var label=ImageLabel();
+            if (!label.Equals(images.Items[0])) {
+                bool selected=images.SelectedIndex==0;
+                if(selected) images.SelectedIndex=-1;
+                images.Items[0]=label;
+                if(selected) images.SelectedIndex=0;
+            }
             status.Text=Devices();
             string old=devices.Text; live.Text="未读取";
             devices.Items.Clear();
@@ -194,7 +207,7 @@ namespace LinkE {
             Put(images,118,342,306,32);
             images.DropDownWidth=400;
             images.DropDownStyle=ComboBoxStyle.DropDownList;
-            images.Items.AddRange(new[]{"LinkE-HS  ·  CMSIS-DAP / SWD + JTAG","WCH-LinkE  ·  原厂 RV / ARM","WCH-LinkE  ·  原厂高速 JTAG"});
+            images.Items.AddRange(new[]{ImageLabel(),"WCH-LinkE  ·  原厂 RV / ARM","WCH-LinkE  ·  原厂高速 JTAG"});
             images.SelectedIndex=0;
             ButtonAt("直接写入",434,338,105,Flash,true);
             ButtonAt("原厂升级工具",548,338,150,delegate {

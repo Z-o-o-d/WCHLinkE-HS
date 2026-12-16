@@ -5,11 +5,8 @@ try {
     $state=git status --porcelain --untracked-files=no
     if ($LASTEXITCODE -or $state) {throw 'Commit tracked changes before packaging HEAD.'}
     New-Item -ItemType Directory -Force dist/packages | Out-Null
-    foreach ($name in 'LinkE-HS','LinkE-HS-Windows') {
-        $tree=if ($name -eq 'LinkE-HS') {'HEAD'} else {'HEAD:dist'}
-        $zip="dist/packages/$name.zip"
-        git archive --format=zip --prefix=LinkE-HS/ -o $zip $tree
-        if ($LASTEXITCODE) {throw "Could not package $tree"}
-        Get-Item -LiteralPath $zip | Select-Object Name,Length
-    }
+    git archive --format=zip --prefix=LinkE-HS/ -o dist/packages/LinkE-HS.zip HEAD
+    if ($LASTEXITCODE) {throw 'Could not package source'}
+    & "$PSScriptRoot/pack-windows.ps1"
+    Get-Item dist/packages/LinkE-HS.zip,dist/packages/LinkE-HS-Windows.zip | Select-Object Name,Length
 } finally { Pop-Location }

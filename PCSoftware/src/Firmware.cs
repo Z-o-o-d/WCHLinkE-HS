@@ -15,6 +15,17 @@ namespace LinkE {
         const string Tool = "WCHLinkEJtagUpdTool.exe";
         const string Bin = "FIRMWARE_USB_JTAG_CH32V305.bin";
 
+        internal static string ParseVersion(string text) {
+            var match=System.Text.RegularExpressions.Regex.Match(text,@"LinkE-HS v([0-9]+\.[0-9]+\.[0-9]+) \| Docs: ");
+            return match.Success ? match.Groups[1].Value : null;
+        }
+        public static string ImageVersion() {
+            try {return ParseVersion(Encoding.ASCII.GetString(ReadApp("hs")));}
+            catch(IOException) {return null;}
+            catch(InvalidDataException) {return null;}
+            catch(UnauthorizedAccessException) {return null;}
+        }
+
         public static string Hash(byte[] data) {
             using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");
         }

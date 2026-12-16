@@ -1,8 +1,6 @@
-# Never include target images, readbacks, logs or generated staging directories.
+# Generated releases, SDKs and private target data stay local.
+/dist/
 build/
-dist/packages/
-dist/stage/
-dist/WCH/WCH-LinkUtility/LinkUtilityUI.ini
 __pycache__/
 *.spec
 *.[Zz][Ii][Pp]
@@ -12,21 +10,10 @@ __pycache__/
 *.[Bb][Ii][Nn]
 *.[Mm][Aa][Pp]
 *.[Ll][Oo][Gg]
+*.exe
+*.dll
 *.s19
 *.srec
 *.ihex
 *.dfu
 *.dump
-!dist/LinkE-HS.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/FIRMWARE_CH32V203.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/FIRMWARE_CH32V208.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/FIRMWARE_CH32V305.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/FIRMWARE_CH549.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/FIRMWARE_DAP_CH549.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/WCH-DAPLink_APP_IAP.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/WCH-Link_APP_IAP_ARM.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/WCH-Link_APP_IAP_RV.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/WCH-LinkE-APP-IAP.bin
-!dist/WCH/WCH-LinkUtility/Firmware_Link/WCH-LinkW-APP-IAP.bin
-!dist/WCH/WCHLinkEJtagUpdTool/FirmwareList/FIRMWARE_USB_JTAG_CH32V305.bin
-!dist/WCH/WCHLinkEJtagUpdTool/FirmwareList/WCH-LinkE-USB-JTAG-APP-IAP.bin

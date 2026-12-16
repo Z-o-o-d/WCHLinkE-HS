@@ -8,6 +8,12 @@ try {
     Copy-Item dist/LinkE.dll,dist/chip-id.csv PCSoftware/build
     & ./PCSoftware/build/DetectorTests.exe
     if($LASTEXITCODE){throw 'Detector test failed'}
+    $version=(Get-Content WCHLink-Mul/VERSION -Raw).Trim()
+    $fw=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path dist/LinkE-HS.bin).Path))
+    if ($version -notmatch '^2\.0\.\d+$' -or !$fw.Contains("LinkE-HS v$version | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS")) {
+        throw 'Firmware version or USB documentation URL mismatch'
+    }
+    Write-Host "Firmware v$version checked"
     foreach($name in 'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
         if((Get-FileHash "Openocd/$name").Hash -ne (Get-FileHash "dist/$name").Hash) {
             throw "Stale configuration: $name. Run WCHLink-Mul/build.ps1"
@@ -15,15 +21,12 @@ try {
     }
     $names=git -c core.quotePath=false ls-files
     if($LASTEXITCODE){throw 'No Git index'}
-    $wch=@{}
-    foreach($p in $names) {
-        if($p -cnotmatch '^(Openocd|WCHLink-Mul|PCSoftware|dist)/|^(README\.md|\.gitattributes|\.gitignore)$'){throw "Unexpected project path: $p"}
+    if ((Get-FileHash PCSoftware/data/chip-id.csv).Hash -ne (Get-FileHash dist/chip-id.csv).Hash) {
+        throw 'Stale chip table. Run PCSoftware/build-host.ps1'
     }
     foreach($p in $names) {
-        if($p -match '(^|/)build/|^dist/(stage|packages)/|\.(log|hex|ihex|elf|axf|dump|s19|map|srec|dfu)$'){throw "Unexpected file: $p"}
-        if($p -match '\.bin$' -and $p -ne 'dist/LinkE-HS.bin' -and $p -notmatch '^dist/WCH/') {throw "Unexpected image: $p"}
-        if($p -like 'dist/WCH/*'){ $wch[$p]=(Get-FileHash -LiteralPath $p).Hash }
+        if($p -cnotmatch '^(Openocd|WCHLink-Mul|PCSoftware)/|^(README\.md|\.gitattributes|\.gitignore|\.github/workflows/build\.yml)$'){throw "Unexpected project path: $p"}
+        if($p -match '(^|/)build/|\.(bin|dll|exe|zip|log|hex|ihex|elf|axf|dump|s19|map|srec|dfu)$'){throw "Unexpected file: $p"}
     }
-    if($wch.Count -ne 41){throw 'Unexpected WCH tool set'}
-    Write-Host "Git paths checked: $($names.Count), WCH files: $($wch.Count)"
+    Write-Host "Source files checked: $($names.Count)"
 } finally {Pop-Location}

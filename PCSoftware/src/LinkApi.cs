@@ -32,6 +32,7 @@ namespace LinkE {
     public sealed class Probe {
         [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
         [DllImport("hid.dll")] static extern bool HidD_GetSerialNumberString(SafeFileHandle h, [Out] byte[] b, int n);
+        [DllImport("hid.dll")] static extern bool HidD_GetManufacturerString(SafeFileHandle h, [Out] byte[] b, int n);
         [DllImport("hid.dll")] static extern bool HidD_GetFeature(SafeFileHandle h, [In,Out] byte[] b,int n);
         [DllImport("hid.dll")] static extern bool HidD_SetFeature(SafeFileHandle h,byte[] b,int n);
         [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode)] static extern int CM_Get_Device_Interface_List_SizeW(out int size,ref Guid g,string id,int flags);
@@ -40,6 +41,8 @@ namespace LinkE {
         static extern SafeFileHandle CreateFile(string p,uint access,int share,IntPtr sa,int create,int flags,IntPtr t);
         readonly string path;
         public string Serial {get; private set;}
+        public string FirmwareVersion {get; private set;}
+        public string VersionLabel {get {return FirmwareVersion==null?"版本未知":"v"+FirmwareVersion;}}
         public string Port {get; private set;}
         public override string ToString() {return Serial+" / "+Port;}
         static string FindPort(string hidPath) {
@@ -79,6 +82,9 @@ namespace LinkE {
                     byte[] b=new byte[128];
                     if(!HidD_GetSerialNumberString(h,b,b.Length)) continue;
                     p.Serial=Encoding.Unicode.GetString(b).TrimEnd('\0');
+                    byte[] maker=new byte[256];
+                    if(HidD_GetManufacturerString(h,maker,maker.Length))
+                        p.FirmwareVersion=Firmware.ParseVersion(Encoding.Unicode.GetString(maker));
                 }
                 yield return p;
             }
