@@ -43,6 +43,7 @@ unsigned power_get(void)
 
 void port_enable(bool on)
 {
+    if (debug_high_z()) on = false;
     if (on) {
         drive(GPIOB, TCK, false);
         drive(GPIOB, TDI, true);
@@ -68,15 +69,17 @@ void delay_us(unsigned us) { wait_ticks(us * (CPU_HZ / 1000000)); }
 void board_init(void)
 {
     RCC->APB2PCENR |= 0x1d; // AFIO + A/B/C
-    rst_drive(false);
-    mode(GPIOC, 8, 7);
+    // Release all target signals before loading the saved power and pin states.
+    AFIO->PCFR1 = AFIO_PCFR1_SWJ_CFG_DISABLE;
+    port_enable(false);
+    mode(GPIOB, 10, 4);
+    mode(GPIOB, 11, 4);
+    rst_mode(true, false);
     power_set(0);
     mode(GPIOA, 5, 2);
     mode(GPIOB, 12, 2);
     led(false);
     mode(GPIOC, 9, 2);
-    AFIO->PCFR1 = AFIO_PCFR1_SWJ_CFG_DISABLE;
-    port_enable(false);
     control_init();
 
     RCC->CTLR |= RCC_HSION;
@@ -121,6 +124,12 @@ void set_clock(uint32_t hz)
     half_ticks = (CPU_HZ / 2 + hz - 1) / hz;
 }
 
+void rst_mode(bool high_z, bool low)
+{
+    drive(GPIOC, RST, high_z || !low);
+    mode(GPIOC, 8, high_z ? 4 : 7); // floating input or open drain
+}
+
 void rst_drive(bool low) { drive(GPIOC, RST, !low); }
 
 uint8_t shift(unsigned bits, bool tms, uint8_t tdi)
@@ -154,6 +163,7 @@ uint8_t shift(unsigned bits, bool tms, uint8_t tdi)
 void port_swd(void)
 {
     port_enable(false);
+    if (debug_high_z()) return;
     drive(GPIOA, TMS, true);
     drive(GPIOB, TCK, true);
 

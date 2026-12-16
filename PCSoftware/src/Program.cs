@@ -37,13 +37,28 @@ namespace LinkE {
                     case "iap": p.EnterIap(); Console.WriteLine("IAP OK"); break;
                     case "read": Console.WriteLine(p.VersionLabel+" | "+p.Read()); break;
                     case "pulse": Console.WriteLine(p.Pulse(int.Parse(a[2]))); break;
+                    case "hiz": case "save-hiz": {
+                        if(a.Length!=4 || (a[2]!="uart" && a[2]!="debug") || (a[3]!="0" && a[3]!="1"))
+                            throw new ArgumentException("hiz/save-hiz ID uart/debug 0/1");
+                        var state=p.Read();
+                        if(!state.SupportsHighZ) throw new IOException("请先升级探针固件。");
+                        var pins=a[0]=="hiz"?state.Current:state.Defaults;
+                        if(a[2]=="uart") pins.UartHighZ=a[3]=="1";
+                        else pins.DebugHighZ=a[3]=="1";
+                        if(pins.ResetHighZ) pins.ResetLow=false;
+                        Console.WriteLine(a[0]=="hiz"?p.Apply(pins):p.SaveDefaults(pins));
+                        break;
+                    }
                     case "apply": case "save":
-                        if(a.Length!=6 || !a.Skip(2).Take(3).All(x=>x=="0"||x=="1")) throw new ArgumentException("V33 V5 RST_LOW must be 0/1");
-                        var o=new Outputs { V33=a[2]=="1", V5=a[3]=="1", ResetLow=a[4]=="1",
-                            Route=(ResetRoute)Enum.Parse(typeof(ResetRoute),a[5],true)};
+                        if((a.Length!=6 && a.Length!=8) || !a.Skip(2).Where((v,i)=>i!=3).All(x=>x=="0"||x=="1"))
+                            throw new ArgumentException("V33 V5 RST_LOW ROUTE [UART_HIZ DEBUG_HIZ]");
+                        var o=a[0]=="apply"?p.Read().Current:p.Read().Defaults;
+                        o.V33=a[2]=="1";o.V5=a[3]=="1";o.ResetLow=a[4]=="1";
+                        o.Route=(ResetRoute)Enum.Parse(typeof(ResetRoute),a[5],true);
+                        if(a.Length==8){o.UartHighZ=a[6]=="1";o.DebugHighZ=a[7]=="1";}
                         Console.WriteLine(a[0]=="apply" ? p.Apply(o) : p.SaveDefaults(o));
                         break;
-                    default: throw new ArgumentException("list | detect ID WCH-SDI/JTAG/ARM-SWD/RV-SWD | lookup MODE 0xID | read ID | apply/save ID V33 V5 RST_LOW Manual/MCU/JTAG | pulse ID ms | iap ID | identify-iap | rv | arm | stage/update/flash hs/stock/jtag");
+                    default: throw new ArgumentException("list | detect ID WCH-SDI/JTAG/ARM-SWD/RV-SWD | lookup MODE 0xID | read ID | apply/save ID V33 V5 RST_LOW Manual/MCU/JTAG [UART_HIZ DEBUG_HIZ] | hiz/save-hiz ID uart/debug 0/1 | pulse ID ms | iap ID | identify-iap | rv | arm | stage/update/flash hs/stock/jtag");
                 }
                 return 0;
             } catch(Exception ex) {Console.Error.WriteLine(ex.Message);return 1;}
@@ -56,15 +71,29 @@ namespace LinkE {
         readonly TextBox log=new TextBox();
         readonly Options edit=new Options(), boot=new Options();
         readonly Label live=new Label();
+        Button pulse;
         void ShowCurrent(Outputs o) {
-            live.Text="3.3 V  "+(o.V33?"开":"关")+"       5 V  "+(o.V5?"开":"关")+"       RST  "+(o.ResetLow?"拉低":"释放")+"       "+new[]{"手动","MCU · nRESET","JTAG · nTRST"}[(int)o.Route];
+            live.Text="3.3 V "+(o.V33?"开":"关")+"     5 V "+(o.V5?"开":"关")+"     RST "+(o.ResetHighZ?"高阻":o.ResetLow?"拉低":"释放")
+                +"    "+new[]{"手动","MCU · nRESET","JTAG · nTRST"}[(int)o.Route]
+                +"     串口 "+(o.UartHighZ?"高阻":"正常")+"     下载口 "+(o.DebugHighZ?"高阻":"正常");
+            pulse.Enabled=!o.ResetHighZ;
         }
         static readonly string[] keys={"hs","stock","jtag"};
         class Options {
             public CheckBox a=new CheckBox(),b=new CheckBox(),low=new CheckBox();
             public ComboBox source=new ComboBox();
-            public void Show(Outputs v) {a.Checked=v.V33;b.Checked=v.V5;low.Checked=v.ResetLow;source.SelectedIndex=(int)v.Route;}
-            public Outputs Get() {return new Outputs{V33=a.Checked,V5=b.Checked,ResetLow=low.Checked,Route=(ResetRoute)source.SelectedIndex};}
+            public CheckBox uart=new CheckBox(),debug=new CheckBox();
+            public void SyncReset() {
+                low.Enabled=!debug.Checked || source.SelectedIndex==(int)ResetRoute.Manual;
+                if(!low.Enabled) low.Checked=false;
+            }
+            public void Show(Outputs v) {
+                a.Checked=v.V33;b.Checked=v.V5;source.SelectedIndex=(int)v.Route;
+                uart.Checked=v.UartHighZ;debug.Checked=v.DebugHighZ;
+                low.Checked=v.ResetLow;SyncReset();
+            }
+            public Outputs Get() {return new Outputs{V33=a.Checked,V5=b.Checked,ResetLow=low.Checked,
+                Route=(ResetRoute)source.SelectedIndex,UartHighZ=uart.Checked,DebugHighZ=debug.Checked};}
         }
         public static string Devices() {
             return String.Format("原厂 RV {0}    ARM {1}    JTAG {2}    IAP {3}",Firmware.Count(0x1a86,0x8010),
@@ -80,11 +109,12 @@ namespace LinkE {
         void LabelAt(string s,int x,int y,int w) {
             Put(new Label{TextAlign=ContentAlignment.MiddleLeft},x,y,w,30,s);
         }
-        void ButtonAt(string s,int x,int y,int w,Action handler,bool primary=false) {
+        Button ButtonAt(string s,int x,int y,int w,Action handler,bool primary=false) {
             var button=Put(new Button{FlatStyle=FlatStyle.Flat,BackColor=primary?Color.FromArgb(18,95,155):Color.White,
                 ForeColor=primary?Color.White:ForeColor,Cursor=Cursors.Hand},x,y,w,34,s);
             button.FlatAppearance.BorderColor=Color.FromArgb(177,195,213);
             button.Click+=delegate { Try(handler); };
+            return button;
         }
         void Try(Action handler) {try{handler();}catch(Exception e){Log(e.Message);}}
         void Row(Options r,int y,string label) {
@@ -93,6 +123,11 @@ namespace LinkE {
             Put(r.b,197,y,64,31,"5 V");
             Put(r.low,264,y,109,31,"RST 拉低");
             Put(r.source,379,y+2,163,31);
+            Put(r.uart,553,y,97,31,"串口高阻");
+            Put(r.debug,653,y,111,31,"下载口高阻");
+            r.uart.Enabled=r.debug.Enabled=false;
+            r.source.SelectedIndexChanged+=delegate {r.SyncReset();};
+            r.debug.CheckedChanged+=delegate {r.SyncReset();};
             r.source.DropDownStyle=ComboBoxStyle.DropDownList;
             r.source.Items.AddRange(new[]{"手动","MCU · nRESET","JTAG · nTRST"});
             r.source.SelectedIndex=2;
@@ -106,6 +141,8 @@ namespace LinkE {
         void Read() {
             Text="LinkE-HS   |   下载器管理   |   "+Selected()+"   "+Selected().VersionLabel;
             var state=Selected().Read(); ShowCurrent(state.Current); edit.Show(state.Current); boot.Show(state.Defaults);
+            edit.uart.Enabled=edit.debug.Enabled=boot.uart.Enabled=boot.debug.Enabled=state.SupportsHighZ;
+            if(!state.SupportsHighZ) Log("此固件不支持高阻开关，请先升级。");
             Log(Selected()+"  "+Selected().VersionLabel+"  "+(state.HighSpeed?"USB High Speed":"USB Full Speed")+"    PC8 采样 "+(state.PinHigh?"高":"低"));
         }
         static string ImageLabel() {
@@ -145,6 +182,7 @@ namespace LinkE {
                     return;
                 }
                 var p=Selected();
+                if(p.Read().Current.DebugHighZ) throw new IOException("请先取消下载口高阻并立即应用。");
                 string transport=bus.Text;
                 Log(p+"  "+transport.ToUpperInvariant()+"  读取目标芯片 ID");
                 await Task.Run(()=>ChipDetector.Detect(p,transport,s=>Invoke(new Action<string>(Log),s)));
@@ -180,49 +218,49 @@ namespace LinkE {
             MaximizeBox=false;
             BackColor=Color.FromArgb(244,247,250);
             ForeColor=Color.FromArgb(29,51,75);
-            ClientSize=new Size(722,668);
+            ClientSize=new Size(938,668);
             LabelAt("探针 ID",22,20,72);
-            Put(devices,95,21,226,30);
+            Put(devices,118,21,290,30);
             devices.DropDownStyle=ComboBoxStyle.DropDownList;
             devices.SelectedIndexChanged+=delegate { if(devices.SelectedIndex>=0) Try(Read); };
-            ButtonAt("刷新",327,17,66,RefreshList);
-            Put(status,400,19,312,30).TextAlign=ContentAlignment.MiddleLeft;
+            ButtonAt("刷新",419,17,80,RefreshList);
+            Put(status,520,19,394,30).TextAlign=ContentAlignment.MiddleLeft;
             LabelAt("当前状态",22,70,92);
-            Put(live,118,69,430,32,"未读取").TextAlign=ContentAlignment.MiddleLeft;
+            Put(live,118,69,646,32,"未读取").TextAlign=ContentAlignment.MiddleLeft;
             live.ForeColor=Color.FromArgb(12,84,120);
-            ButtonAt("重新读取",557,68,141,delegate { ShowCurrent(Selected().Read().Current); });
+            ButtonAt("重新读取",773,68,141,delegate { ShowCurrent(Selected().Read().Current); });
             Row(edit,118,"设置状态");
-            ButtonAt("立即应用",557,116,141,delegate {var s=Selected().Apply(edit.Get());ShowCurrent(s.Current);Log("已应用设置，上电状态保持不变。");},true);
+            ButtonAt("立即应用",773,116,141,delegate {var s=Selected().Apply(edit.Get());ShowCurrent(s.Current);Log("已应用设置，上电状态保持不变。");},true);
             Row(boot,166,"上电状态");
-            ButtonAt("保存上电状态",557,164,141,delegate {var s=Selected().SaveDefaults(boot.Get());boot.Show(s.Defaults);ShowCurrent(s.Current);Log("已保存，下次探针上电生效。");});
-            LabelAt("未勾选 RST 时释放引脚。切换电源前请核对目标板供电。",22,220,487);
-            ButtonAt("脉冲复位 10 ms",512,217,186,delegate{ShowCurrent(Selected().Pulse().Current); Log("RST 脉冲完成，已释放。");});
-            Put(new Label{BackColor=Color.FromArgb(202,214,226)},22,267,676,1);
+            ButtonAt("保存上电状态",773,164,141,delegate {var s=Selected().SaveDefaults(boot.Get());boot.Show(s.Defaults);ShowCurrent(s.Current);Log("已保存，下次探针上电生效。");});
+            LabelAt("下载口高阻时，手动 RST 仍独立控制，MCU 和 JTAG 路由的 RST 随下载口高阻。",22,220,694);
+            pulse=ButtonAt("脉冲复位 10 ms",728,217,186,delegate{ShowCurrent(Selected().Pulse().Current); Log("RST 脉冲完成，已释放。");});
+            Put(new Label{BackColor=Color.FromArgb(202,214,226)},22,267,892,1);
             LabelAt("原厂模式",22,287,90);
-            ButtonAt("切到 RV",118,285,121,()=>Mode(true));
-            ButtonAt("切到 ARM",250,285,121,()=>Mode(false));
-            ButtonAt("WCH-LinkUtility",384,285,181,Firmware.OpenUtility);
-            ButtonAt("进入 IAP",575,285,123,delegate {Selected().EnterIap(); Log("已进入 WCH IAP。");RefreshList();});
+            ButtonAt("切到 RV",118,285,160,()=>Mode(true));
+            ButtonAt("切到 ARM",290,285,160,()=>Mode(false));
+            ButtonAt("WCH-LinkUtility",462,285,299,Firmware.OpenUtility);
+            ButtonAt("进入 IAP",773,285,141,delegate {Selected().EnterIap(); Log("已进入 WCH IAP。");RefreshList();});
             LabelAt("应用固件",22,341,90);
-            Put(images,118,342,306,32);
-            images.DropDownWidth=400;
+            Put(images,118,342,461,32);
+            images.DropDownWidth=461;
             images.DropDownStyle=ComboBoxStyle.DropDownList;
             images.Items.AddRange(new[]{ImageLabel(),"WCH-LinkE  ·  原厂 RV / ARM","WCH-LinkE  ·  原厂高速 JTAG"});
             images.SelectedIndex=0;
-            ButtonAt("直接写入",434,338,105,Flash,true);
-            ButtonAt("原厂升级工具",548,338,150,delegate {
+            ButtonAt("直接写入",591,338,170,Flash,true);
+            ButtonAt("原厂升级工具",773,338,141,delegate {
                 string kind=keys[images.SelectedIndex];
                 Firmware.OpenUpdater(kind);
                 Log("已预置 "+Firmware.Image(kind)+"，请核对后点击 UPDATE FIRMWARE。");
             });
-            LabelAt("自研版可点进入 IAP，原厂版按住 IAP 插入 USB。升级时仅保留一只 IAP 设备。",22,379,677);
+            LabelAt("自研版可点进入 IAP，原厂版按住 IAP 插入 USB。升级时仅保留一只 IAP 设备。",22,379,892);
             LabelAt("目标 MCU",22,424,92);
-            Put(bus,118,424,245,32);
+            Put(bus,118,424,461,32);
             bus.DropDownStyle=ComboBoxStyle.DropDownList;
             bus.Items.AddRange(new[]{"WCH-SDI","JTAG","ARM-SWD","RV-SWD"});
             bus.SelectedIndex=0;
-            ButtonAt("读取并猜测",375,421,147,Detect,true);
-            ButtonAt("查看 ID 对照表",534,421,164,delegate {
+            ButtonAt("读取并猜测",591,421,170,Detect,true);
+            ButtonAt("查看 ID 对照表",773,421,141,delegate {
                 using(var f=new Form{Text="Chip ID 对照表",Size=new Size(1060,570),StartPosition=FormStartPosition.CenterParent,Font=Font})
                 using(var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,
                     RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
@@ -247,7 +285,7 @@ namespace LinkE {
                     f.ShowDialog(this);
                 }
             });
-            Put(log,22,471,676,175);
+            Put(log,22,471,892,175);
             log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.BackColor=Color.White;
             Shown+=delegate { Try(RefreshList); };
             FormClosing+=delegate(object sender,FormClosingEventArgs e) {if(flashing) e.Cancel=true;};

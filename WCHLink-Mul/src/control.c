@@ -1,4 +1,5 @@
 #include "probe.h"
+#include "cdc.h"
 #include "ch32v30x.h"
 #include "ch32v30x_flash.h"
 #include <string.h>
@@ -10,8 +11,19 @@
 #define MAGIC 0x4c450200u
 static uint32_t active, generation;
 static uint8_t defaults = 19, route = 2;
+#define UART_Z  0x20u
+#define DEBUG_Z 0x40u
+#define Z_MASK (UART_Z | DEBUG_Z)
+static uint8_t isolation;
 
-static bool valid(unsigned bits) { return bits < 24; }
+bool debug_high_z(void) { return (isolation & DEBUG_Z) != 0; }
+static bool rst_high_z(void) { return route != 0 && debug_high_z(); }
+
+static bool valid(unsigned bits)
+{
+    return !(bits & 0x80) && (bits & 0x18) != 0x18 &&
+           !((bits & DEBUG_Z) && (bits & 0x18) && (bits & 4));
+}
 
 static bool load_record(uint32_t addr)
 {
@@ -40,11 +52,17 @@ static bool save(uint8_t bits)
 
 static void apply(uint8_t bits)
 {
-    if ((power_get() & ~(unsigned)bits) != 0) dap_reset();
-    route = bits >> 3;
-    if (bits & 4) rst_drive(true);
+    // Disconnect before removing power. Reconnect only after power is applied.
+    bool detach = (bits & DEBUG_Z) && !debug_high_z();
+    isolation = bits & Z_MASK;
+    if (detach || (power_get() & ~(unsigned)bits) != 0) dap_reset();
+    route = (bits >> 3) & 3;
+    if (bits & UART_Z) cdc_set_high_z(true);
+    if (rst_high_z()) rst_mode(true, false);
+    else if (bits & 4) rst_mode(false, true);
     power_set(bits & 3);
-    if (!(bits & 4)) rst_drive(false);
+    if (!rst_high_z() && !(bits & 4)) rst_mode(false, false);
+    if (!(bits & UART_Z)) cdc_set_high_z(false);
 }
 
 void control_init(void)
@@ -56,13 +74,13 @@ void control_init(void)
 
 void routed_reset(unsigned source, bool high)
 {
-    if (route == source) rst_drive(!high);
+    if (!rst_high_z() && route == source) rst_drive(!high);
 }
 
-bool reset_level(unsigned source) { return route != source || (GPIOC->INDR & 256); }
+bool reset_level(unsigned source) { return debug_high_z() || route != source || (GPIOC->INDR & 256); }
 bool reset_target(void)
 {
-    if (route != 1) return false;
+    if (debug_high_z() || route != 1) return false;
     rst_drive(true);
     delay_us(1000);
     rst_drive(false);
@@ -73,9 +91,9 @@ void report_state(uint8_t *dst, bool hs)
 {
     memcpy(dst, "LEHS", 4);
     dst[4] = 2;
-    dst[5] = power_get() | ((GPIOC->OUTDR & 256) ? 0 : 4) | (route << 3);
+    dst[5] = power_get() | ((GPIOC->OUTDR & 256) ? 0 : 4) | (route << 3) | isolation;
     dst[6] = defaults | (hs ? 128 : 0);
-    dst[7] = (GPIOC->INDR & 256) ? 1 : 0;
+    dst[7] = 2 | ((GPIOC->INDR & 256) ? 1 : 0); // bit 1: high-Z support
 }
 
 // LinkE-R0-1v3: same boot selection record used by the two supplied
@@ -102,6 +120,8 @@ void finish_control(void)
     if (!pending_iap) return;
     delay_us(25000);
     port_enable(false);
+    cdc_set_high_z(true);
+    rst_mode(true, false);
     USBHSD->CONTROL = USBHS_UC_CLR_ALL | USBHS_UC_RESET_SIE;
     delay_us(50000);
     NVIC_SystemReset();
@@ -111,12 +131,20 @@ void finish_control(void)
 bool control_request(const uint8_t *p)
 {
     if (memcmp(p,"LEHS",4) || p[4] != 2 || p[7] != (0x5a ^ p[5] ^ p[6])) return false;
+    uint8_t bits = p[5];
     switch (p[6]) {
-    case 1: if (!valid(p[5])) return false; apply(p[5]); return true;
-    case 2: return valid(p[5]) && save(p[5]);
+    // Legacy clients cannot see the two switches. Preserve their states.
+    case 1: case 4:
+        if (p[6] == 1) bits = (bits & ~Z_MASK) | isolation;
+        if (!valid(bits)) return false;
+        apply(bits);
+        return true;
+    case 2: case 5:
+        if (p[6] == 2) bits = (bits & ~Z_MASK) | (defaults & Z_MASK);
+        return valid(bits) && save(bits);
     case 0x49: return p[5] == 0xa5 && arm_iap();
     case 3:
-        if (!p[5] || p[5] > 50) return false;
+        if (rst_high_z() || !p[5] || p[5] > 50) return false;
         rst_drive(true);
         delay_us(p[5]*1000);
         rst_drive(false);

@@ -84,6 +84,13 @@ unsigned dap(const uint8_t *p, unsigned n, uint8_t *out, unsigned cap)
         memcpy(out + 1, probe_uid, sizeof(probe_uid));
         return 1 + sizeof(probe_uid);
     }
+    // SWJ sequences and vendor protocols can change GPIO direction without
+    // a preceding Connect. Gate them here, before any pin or SPI operation.
+    if (debug_high_z() && p[0] != 0 && p[0] != 1 && p[0] != 3) {
+        out[0] = p[0];
+        out[1] = p[0] == 2 ? 0 : 0xff; // DAP_Connect: no port selected
+        return 2;
+    }
     if (p[0] == 0x81) return sdi_cmd(p,n,out);
     if (p[0] == 2 || p[0] == 3) dtm_off();
     if (!valid(p,n,cap)) { out[0] = 0xff; return 1; }

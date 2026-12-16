@@ -8,6 +8,8 @@ extern char serial[11];
 extern uint32_t probe_uid[3];
 void board_init(void);
 void port_enable(bool enable);
+bool debug_high_z(void);
+void rst_mode(bool high_z, bool low);
 void led(bool on);
 void delay_us(unsigned us);
 void set_clock(uint32_t hz);

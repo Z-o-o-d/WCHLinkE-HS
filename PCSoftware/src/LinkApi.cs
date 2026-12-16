@@ -9,22 +9,27 @@ using Microsoft.Win32.SafeHandles;
 namespace LinkE {
     public enum ResetRoute { Manual, MCU, JTAG }
     public struct Outputs {
-        public bool V33, V5, ResetLow;
+        public bool V33, V5, ResetLow, UartHighZ, DebugHighZ;
         public ResetRoute Route;
+        public bool ResetHighZ {get {return DebugHighZ && Route!=ResetRoute.Manual;}}
         public byte Encode() {
             if ((uint)Route>2) throw new ArgumentException("未知的复位来源");
-            return (byte)((V33?1:0)|(V5?2:0)|(ResetLow?4:0)|((int)Route<<3));
+            if (ResetHighZ && ResetLow) throw new ArgumentException("跟随下载口高阻时不能拉低 RST，请先切到手动路由。");
+            return (byte)((V33?1:0)|(V5?2:0)|(ResetLow?4:0)|((int)Route<<3)|
+                          (UartHighZ?32:0)|(DebugHighZ?64:0));
         }
         public static Outputs Decode(int b) {
-            return new Outputs {V33=(b&1)!=0, V5=(b&2)!=0, ResetLow=(b&4)!=0, Route=(ResetRoute)((b>>3)&3)};
+            return new Outputs {V33=(b&1)!=0, V5=(b&2)!=0, ResetLow=(b&4)!=0, Route=(ResetRoute)((b>>3)&3),
+                UartHighZ=(b&32)!=0, DebugHighZ=(b&64)!=0};
         }
         public override string ToString() {
-            return String.Format("3.3V={0} 5V={1} RST={2} Route={3}", V33,V5,ResetLow?"Low":"Released",Route);
+            return String.Format("3.3V={0} 5V={1} RST={2} Route={3} UART={4} Debug={5}", V33,V5,
+                ResetHighZ?"Hi-Z":ResetLow?"Low":"Released",Route,UartHighZ?"Hi-Z":"Enabled",DebugHighZ?"Hi-Z":"Enabled");
         }
     }
     public class ProbeState {
         public Outputs Current, Defaults;
-        public bool HighSpeed, PinHigh;
+        public bool HighSpeed, PinHigh, SupportsHighZ;
         public override string ToString() {
             return (HighSpeed?"USB HS":"USB FS")+" | "+Current+" | PC8="+(PinHigh?"1":"0")+" | Boot: "+Defaults;
         }
@@ -94,7 +99,7 @@ namespace LinkE {
             if(!HidD_GetFeature(h,r,9) || Encoding.ASCII.GetString(r,1,4)!="LEHS" || r[5]!=2)
                 throw new IOException("需要 LinkE-HS 控制协议 v2，请先升级探针。");
             return new ProbeState {Current=Outputs.Decode(r[6]), Defaults=Outputs.Decode(r[7]),
-                HighSpeed=(r[7]&128)!=0, PinHigh=(r[8]&1)!=0};
+                HighSpeed=(r[7]&128)!=0, PinHigh=(r[8]&1)!=0, SupportsHighZ=(r[8]&2)!=0};
         }
         public void EnterIap() {
             if(Firmware.Count(0x4348,0x55e0)!=0) throw new IOException("请先断开其他 IAP 设备。");
@@ -112,8 +117,12 @@ namespace LinkE {
         public ProbeState Read() {using(var h=Open()) return Read(h);}
         ProbeState Write(byte cmd,byte value) {
             using(var h=Open()) {
-                Read(h);
-                byte[] frame={0,76,69,72,83,2,value,cmd,(byte)(90^cmd^value)};
+                var before=Read(h);
+                if(cmd==3 && before.Current.ResetHighZ) throw new IOException("RST 跟随下载口高阻，请先切到手动路由。");
+                if(cmd!=3 && !before.SupportsHighZ && (value&96)!=0)
+                    throw new IOException("请先升级探针固件以支持高阻控制。");
+                byte wire=(byte)(before.SupportsHighZ && cmd!=3 ? cmd+3 : cmd);
+                byte[] frame={0,76,69,72,83,2,value,wire,(byte)(90^wire^value)};
                 if(!HidD_SetFeature(h,frame,9)) throw new IOException("HID 写入失败");
                 ProbeState s=Read(h);
                 if((cmd==1 && s.Current.Encode()!=value)||(cmd==2 && s.Defaults.Encode()!=value)||(cmd==3 && s.Current.ResetLow))
@@ -124,8 +133,15 @@ namespace LinkE {
         public ProbeState Apply(Outputs value) {return Write(1,value.Encode());}
         public ProbeState SaveDefaults(Outputs value) {return Write(2,value.Encode());}
         public ProbeState SetPower(bool v33,bool v5) {var o=Read().Current;o.V33=v33;o.V5=v5;return Apply(o);}
+        public ProbeState SetUartHighZ(bool enabled) {var o=Read().Current;o.UartHighZ=enabled;return Apply(o);}
+        public ProbeState SetDebugHighZ(bool enabled) {
+            var o=Read().Current;
+            o.DebugHighZ=enabled;
+            if(o.ResetHighZ) o.ResetLow=false;
+            return Apply(o);
+        }
         public ProbeState SetReset(bool low) {var o=Read().Current;o.ResetLow=low;return Apply(o);}
-        public ProbeState SetRoute(ResetRoute route) {var o=Read().Current;o.Route=route;return Apply(o);}
+        public ProbeState SetRoute(ResetRoute route) {var o=Read().Current;o.Route=route;if(o.ResetHighZ) o.ResetLow=false;return Apply(o);}
         public ProbeState Pulse(int ms=10) {
             if(ms<1 || ms>50) throw new ArgumentOutOfRangeException("ms");
             return Write(3,(byte)ms);
