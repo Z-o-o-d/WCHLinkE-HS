@@ -2,8 +2,8 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Fa-f0-9]{10}$')][string]$Id,
     [string]$Image,
-    [string]$OpenOcd = "$PSScriptRoot/dist/OpenOCD/openocd.exe",
-    [string]$Scripts = "$PSScriptRoot/../HighPerformRemoteIO/buildtool/toolchain/sdk_env_v1.12.1/hpm_sdk/boards/openocd",
+    [string]$OpenOcd = "$PSScriptRoot/../dist/OpenOCD/openocd.exe",
+    [string]$Scripts = "$PSScriptRoot/../../HighPerformRemoteIO/buildtool/toolchain/sdk_env_v1.12.1/hpm_sdk/boards/openocd",
     [switch]$Write
 )
 $ErrorActionPreference='Stop'

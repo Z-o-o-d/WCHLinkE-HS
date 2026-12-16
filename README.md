@@ -2,6 +2,27 @@
 
 适用于本次实测的 WCH-LinkE R0-1v3（CH32V305）。保留 WCH 原厂 IAP，替换应用固件。电脑端包含 C# 图形切换器、命令行和 x86 .NET Framework 类库。
 
+## 目录说明
+
+日常使用直接打开 [dist/LinkE-Switcher.exe](dist/LinkE-Switcher.exe)。命令行使用 [dist/linkectl.exe](dist/linkectl.exe)。以下示例从仓库根目录运行。
+
+| 目录 | 用途 | 常用入口 |
+| --- | --- | --- |
+| [Openocd](Openocd/) | OpenOCD 接口配置、HPM5E31 板级配置和烧录脚本 | [JTAG](Openocd/linke.cfg)、[SWD](Openocd/swd.cfg)、[WCH SDI](Openocd/wch-sdi.cfg)、[HPM 烧录](Openocd/flash-hpm5e31.ps1) |
+| [WCHLink-Mul](WCHLink-Mul/) | 下载器固件。src 下有启动代码、USB、调试协议、电源、复位和 CMSIS-DAP 源码 | [编译固件](WCHLink-Mul/build.ps1) |
+| [PCSoftware](PCSoftware/) | C# 上位机。src 下有图形界面、命令行、API、IAP 和 MCU 识别。tests 下为回归测试 | [编译上位机](PCSoftware/build-host.ps1)、[运行检查](PCSoftware/check.ps1)、[复制原厂工具](PCSoftware/package-wch.ps1) |
+| [dist](dist/) | 可直接运行的程序、固件、DLL、芯片对照表及配套工具 | [下载器固件](dist/LinkE-HS.bin)、[上位机](dist/LinkE-Switcher.exe)、[芯片对照表](dist/chip-id.csv) |
+
+### dist 下的文件夹
+
+- `OpenOCD/` 存放项目使用的 HPM OpenOCD 可执行文件和依赖，配合 dist 下的 CFG 使用。
+- `OpenOCD-RV/` 存放原厂 RV 模式的 OpenOCD、双核配置和依赖。
+- `WCH/` 存放 WCH-LinkUtility、WCHLinkEJtagUpdTool、驱动和原厂固件。
+- `stage/` 由原厂升级入口按需创建，保存临时升级目录。
+- `packages/` 保存本地生成的 ZIP。LinkE-HS-Windows.zip 解压后直接运行，LinkE-HS.zip 包含源码、README 和 dist。分发运行程序时，保留 dist 下的程序、配置、DLL 和前三个工具目录即可。
+
+两个项目的 `build/` 分别存放本地编译或测试产物。它们和 stage、packages 均不进入 Git。修改 OpenOCD 配置时编辑 Openocd 下的源文件，再运行固件构建脚本同步到 dist。
+
 ## 先看如何使用
 
 1. Windows 下打开 [dist/LinkE-Switcher.exe](dist/LinkE-Switcher.exe)。保留旁边的 DLL、BIN 和 WCH 目录。若用压缩包，先完整解压。
@@ -74,20 +95,20 @@ $ctl = '.\dist\linkectl.exe'
 
 ```powershell
 # 只扫描，预期 0x1000563d
-.\flash-hpm5e31.ps1 -Id AEDF581EB6
-.\flash-hpm5e31.ps1 -Id B235087A48
+.\Openocd\flash-hpm5e31.ps1 -Id AEDF581EB6
+.\Openocd\flash-hpm5e31.ps1 -Id B235087A48
 
 # 确认是本项目 HPM5E31 DO 槽 A 应用，再选一只写入
-.\flash-hpm5e31.ps1 -Id AEDF581EB6 -Image C:\Private\do-app.bin -Write
+.\Openocd\flash-hpm5e31.ps1 -Id AEDF581EB6 -Image C:\Private\do-app.bin -Write
 ```
 
 **仅适用于本次 DO 布局**。脚本不备份。使用 3750 kHz JTAG，自动擦除涉及的扇区并从 0x80040000 写入 BIN，执行 verify_image，打印 DO_VERIFY_OK 和序列号后复位运行。测试范围为 159744 字节（0x27000），最后一个字节位于 0x80066FFF。脚本限制镜像不超过此范围。不能使用整片镜像或其他分区的程序。DO 应用属于目标项目，镜像请放在仓库外并传入 -Image，不纳入 Git。其他布局请按目标项目的链接地址和 Flash 配置操作。
 
-常规 OpenOCD 接口文件为 [linke.cfg](linke.cfg)（JTAG）和 [swd.cfg](swd.cfg)（SWD）。同时连接两只时务必传入 `adapter serial`。下面的命令只扫 JTAG 链。
+常规 OpenOCD 接口文件为 [linke.cfg](Openocd/linke.cfg)（JTAG）和 [swd.cfg](Openocd/swd.cfg)（SWD）。同时连接两只时务必传入 `adapter serial`。下面的命令只扫 JTAG 链。
 
 ```powershell
-$ocd = '..\HighPerformRemoteIO\buildtool\toolchain\openocd-wch-20260815\openocd.exe'
-& $ocd -f linke.cfg -c "adapter serial AEDF581EB6" -c "jtag newtap hpm5e00 cpu -irlen 5 -expected-id 0x1000563D; init; scan_chain; shutdown"
+$ocd = '.\dist\OpenOCD\openocd.exe'
+& $ocd -f .\Openocd\linke.cfg -c "adapter serial AEDF581EB6" -c "jtag newtap hpm5e00 cpu -irlen 5 -expected-id 0x1000563D; init; scan_chain; shutdown"
 ```
 
 SWD 将接口文件换为 swd.cfg，再加载对应 MCU 的目标配置。用 SWCLK、SWDIO 和 GND，若接目标 nRESET 则选 MCU 路由。SWD、JTAG 已分别在 GD32 和 HPM5E31 实板验证。
@@ -124,7 +145,7 @@ settings.Route = ResetRoute.JTAG;
 p.SaveDefaults(settings);
 ```
 
-[LinkApi.cs](LinkApi.cs) 提供 Read、Apply、SaveDefaults、SetPower、SetReset、SetRoute、Pulse 和 EnterIap。[Firmware.cs](Firmware.cs) 提供原厂工具调用和模式切换。[LinkIap.cs](LinkIap.cs) 提供直接写入和校验。
+[LinkApi.cs](PCSoftware/src/LinkApi.cs) 提供 Read、Apply、SaveDefaults、SetPower、SetReset、SetRoute、Pulse 和 EnterIap。[Firmware.cs](PCSoftware/src/Firmware.cs) 提供原厂工具调用和模式切换。[LinkIap.cs](PCSoftware/src/LinkIap.cs) 提供直接写入和校验。
 
 ## 识别 MCU 和查表
 
@@ -161,7 +182,7 @@ $ocd = '.\dist\OpenOCD\openocd.exe'
 & $ocd -f .\dist\wch-sdi.cfg -c 'adapter serial AEDF581EB6; bindto 127.0.0.1; tcl port disabled; telnet port disabled; init'
 ```
 
-[wch-sdi.cfg](wch-sdi.cfg) 使用 HPM OpenOCD 已有的 CMSIS-DAP JTAG 驱动，通过 `cmsis-dap cmd 0x81 4` 选择探针内置的虚拟 JTAG DTM。[dtm.c](dtm.c) 将 DMI 请求交给 [sdi.c](sdi.c)，由 SWIO 访问目标。断开、USB 复位或新 DAP_Connect 会清除模式。换回 HPM 时退出当前 OpenOCD，再用 linke.cfg 启动。固件不用切换。原厂 RV 模式使用的 WCH OpenOCD 单独在 dist/OpenOCD-RV。
+[wch-sdi.cfg](Openocd/wch-sdi.cfg) 使用 HPM OpenOCD 已有的 CMSIS-DAP JTAG 驱动，通过 `cmsis-dap cmd 0x81 4` 选择探针内置的虚拟 JTAG DTM。[dtm.c](WCHLink-Mul/src/dtm.c) 将 DMI 请求交给 [sdi.c](WCHLink-Mul/src/sdi.c)，由 SWIO 访问目标。断开、USB 复位或新 DAP_Connect 会清除模式。换回 HPM 时退出当前 OpenOCD，再用 linke.cfg 启动。固件不用切换。原厂 RV 模式使用的 WCH OpenOCD 单独在 dist/OpenOCD-RV。
 
 此配置支持 CH32H417 双核调试和读 ID。未配置 CH32H417 Flash 驱动，未在该芯片执行擦写。请勿套用 HPM XPI 的烧录命令。CH32H415/416 仅有离线型号规则。早期 LinkE-HS 若提示连接失败或返回 FF，先更新探针固件。
 
@@ -172,16 +193,16 @@ $ocd = '.\dist\OpenOCD\openocd.exe'
 ## 构建和依赖
 
 ```powershell
-.\build.ps1
-.\build-host.ps1
-.\package-wch.ps1
+.\WCHLink-Mul\build.ps1
+.\PCSoftware\build-host.ps1
+.\PCSoftware\package-wch.ps1
 ```
 
 - 固件依赖 CH32V307EVT/EXAM 和 MounRiver 的 RISC-V Embedded GCC12。路径不同可传 -Exam 和 -Gcc，后者为以 riscv-wch-elf- 结尾的路径前缀。
 - 上位机使用 Windows .NET Framework 4.x 自带的 csc.exe。dist 已含运行文件。package-wch.ps1 可通过 -Jtag 和 -Utility 从已安装的 WCH 套件重新复制并逐文件比对 SHA256。
-- cmsis 目录为 Arm CMSIS-DAP，许可证见 [cmsis/LICENSE](cmsis/LICENSE)。HPM 配置保留原版权说明。dist/WCH 内含本机 WCH 原厂程序、驱动和固件，供本地使用。对外发布前核对第三方分发许可。
+- WCHLink-Mul/src/cmsis 目录为 Arm CMSIS-DAP，许可证见 [cmsis/LICENSE](WCHLink-Mul/src/cmsis/LICENSE)。HPM 配置保留原版权说明。dist/WCH 内含本机 WCH 原厂程序、驱动和固件，供本地使用。对外发布前核对第三方分发许可。
 
-请在本地运行 `.\check.ps1` 做识别回归和 Git 路径检查。目标板的 HEX、ELF、BIN、回读文件、测试日志均不应放入仓库。生成本地包用 `git archive --format=zip --prefix=LinkE-HS/ -o LinkE-HS.zip HEAD`，只包含已提交内容。随包 OpenOCD 和 WCH 二进制仅供本机使用，分发前需核对许可证和对应源码。
+请在本地运行 `.\PCSoftware\check.ps1` 做识别回归和 Git 路径检查。目标板的 HEX、ELF、BIN、回读文件、测试日志均不应放入仓库。生成本地包用 `.\PCSoftware\package.ps1`，只包含已提交内容。随包 OpenOCD 和 WCH 二进制仅供本机使用，分发前需核对许可证和对应源码。
 
 ## 本次实测结果
 

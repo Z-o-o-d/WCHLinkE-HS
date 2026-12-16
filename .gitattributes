@@ -7,4 +7,4 @@
 *.CAT binary
 dist/WCH/** binary
 dist/OpenOCD-RV/** binary
-cmsis/** -whitespace
+WCHLink-Mul/src/cmsis/** -whitespace

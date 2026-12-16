@@ -4,7 +4,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 foreach($pair in @(@($Jtag,'WCHLinkEJtagUpdTool'),@($Utility,'WCH-LinkUtility'))) {
-    $dir=Join-Path $PSScriptRoot "dist\WCH\$($pair[1])"
+    $dir=Join-Path (Split-Path -Parent $PSScriptRoot) "dist\WCH\$($pair[1])"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Get-ChildItem -LiteralPath $pair[0] | Copy-Item -Destination $dir -Force -Recurse
     foreach($file in (Get-ChildItem -LiteralPath $pair[0] -Recurse -File)) {

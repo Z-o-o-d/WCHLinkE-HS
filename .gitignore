@@ -1,5 +1,6 @@
 # Never include target images, readbacks, logs or generated staging directories.
 build/
+dist/packages/
 dist/stage/
 __pycache__/
 *.spec
