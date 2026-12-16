@@ -27,7 +27,50 @@ static inline void drive(GPIO_TypeDef *gpio, unsigned mask, bool high)
     gpio->BSHR = high ? mask : mask << 16;
 }
 
-void led(bool on) { drive(GPIOC, BLUE, !on); }
+static bool debug_led, blue_on;
+static uint8_t locator_flashes;
+static uint32_t locator_last, locator_start;
+
+static void blue_set(bool on)
+{
+    blue_on = on;
+    drive(GPIOC, BLUE, !on);
+}
+
+void led(bool on)
+{
+    debug_led = on;
+    if (!locator_flashes) blue_set(on);
+}
+
+bool led_locate(uint8_t flashes)
+{
+    if (flashes > 3) return false;
+    uint32_t now = (uint32_t)SysTick->CNT;
+    // Renew the timeout without restarting the current group of flashes.
+    if (flashes != locator_flashes || now - locator_last >= CPU_HZ)
+        locator_start = now;
+    locator_last = now;
+    locator_flashes = flashes;
+    if (!flashes) blue_set(debug_led);
+    return true;
+}
+
+void led_service(void)
+{
+    if (!locator_flashes) return;
+    uint32_t now = (uint32_t)SysTick->CNT;
+    if (now - locator_last >= CPU_HZ) {
+        locator_flashes = 0;
+        blue_set(debug_led);
+        return;
+    }
+    // One group per second, alternating 100 ms on and 100 ms off.
+    if (now - locator_start >= CPU_HZ) locator_start += CPU_HZ;
+    unsigned slot = (now - locator_start) / (CPU_HZ / 10);
+    bool on = slot < 2u * locator_flashes && !(slot & 1u);
+    if (on != blue_on) blue_set(on);
+}
 
 void power_set(unsigned rails)
 {

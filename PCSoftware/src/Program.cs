@@ -7,6 +7,21 @@ using System.Threading.Tasks;
 
 namespace LinkE {
     static class Program {
+        internal const int LocatorIntervalMs=200;
+        static void Locate(Probe p,string[] args) {
+            int flashes, seconds=5;
+            if(args.Length<3 || args.Length>4 || !int.TryParse(args[2],out flashes) || flashes<1 || flashes>3 ||
+               (args.Length==4 && (!int.TryParse(args[3],out seconds) || seconds<1 || seconds>300)))
+                throw new ArgumentException("locate ID 1|2|3 [秒数 1-300]");
+            if(!p.Read().SupportsLocator) throw new IOException("请先升级探针固件以支持蓝灯定位。");
+            Console.WriteLine("{0}  蓝灯每组闪 {1} 次，持续 {2} 秒",p,flashes,seconds);
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            while(clock.ElapsedMilliseconds<seconds*1000) {
+                p.Locate((LocatorMode)flashes);
+                System.Threading.Thread.Sleep(LocatorIntervalMs);
+            }
+            p.Locate(LocatorMode.Off);
+        }
         [STAThread] static int Main(string[] a) {
             if(a.Length==0) {
                 Application.EnableVisualStyles();
@@ -33,6 +48,7 @@ namespace LinkE {
                 if(matches.Length!=1) throw new ArgumentException("未找到唯一探针，请用 list 查看并按 COM 口指定。");
                 Probe p=matches[0];
                 switch(a[0]) {
+                    case "locate": Locate(p,a); break;
                     case "detect": ChipDetector.Detect(p,a[2],Console.WriteLine); break;
                     case "iap": p.EnterIap(); Console.WriteLine("IAP OK"); break;
                     case "read": Console.WriteLine(p.VersionLabel+" | "+p.Read()); break;
@@ -58,7 +74,7 @@ namespace LinkE {
                         if(a.Length==8){o.UartHighZ=a[6]=="1";o.DebugHighZ=a[7]=="1";}
                         Console.WriteLine(a[0]=="apply" ? p.Apply(o) : p.SaveDefaults(o));
                         break;
-                    default: throw new ArgumentException("list | detect ID WCH-SDI/JTAG/ARM-SWD/RV-SWD | lookup MODE 0xID | read ID | apply/save ID V33 V5 RST_LOW Manual/MCU/JTAG [UART_HIZ DEBUG_HIZ] | hiz/save-hiz ID uart/debug 0/1 | pulse ID ms | iap ID | identify-iap | rv | arm | stage/update/flash hs/stock/jtag");
+                    default: throw new ArgumentException("list | locate ID 1|2|3 [seconds] | detect ID WCH-SDI/JTAG/ARM-SWD/RV-SWD | lookup MODE 0xID | read ID | apply/save ID V33 V5 RST_LOW Manual/MCU/JTAG [UART_HIZ DEBUG_HIZ] | hiz/save-hiz ID uart/debug 0/1 | pulse ID ms | iap ID | identify-iap | rv | arm | stage/update/flash hs/stock/jtag");
                 }
                 return 0;
             } catch(Exception ex) {Console.Error.WriteLine(ex.Message);return 1;}
@@ -67,6 +83,10 @@ namespace LinkE {
 
     class Switcher : Form {
         readonly ComboBox devices=new ComboBox(), images=new ComboBox(), bus=new ComboBox();
+        readonly CheckBox locate=new CheckBox();
+        readonly ComboBox pattern=new ComboBox();
+        readonly Timer locatorTimer=new Timer{Interval=Program.LocatorIntervalMs};
+        Probe locating;
         readonly Label status=new Label();
         readonly TextBox log=new TextBox();
         readonly Options edit=new Options(), boot=new Options();
@@ -138,10 +158,37 @@ namespace LinkE {
             if(p==null) throw new IOException("请选择一只 LinkE-HS。");
             return p;
         }
+        void UpdateLocator() {
+            if(!locate.Checked) {
+                locatorTimer.Stop();
+                var previous=locating;
+                locating=null;
+                if(previous!=null) Try(()=>previous.Locate(LocatorMode.Off));
+                return;
+            }
+            try {
+                if(locating==null) locating=Selected();
+                locating.Locate((LocatorMode)(pattern.SelectedIndex+1));
+                if(!locatorTimer.Enabled) {
+                    locatorTimer.Start();
+                    Log(locating+"  蓝灯定位 · "+pattern.Text);
+                }
+            } catch(Exception ex) {
+                locating=null;
+                locate.Checked=false;
+                Log(ex.Message);
+            }
+        }
+        void ResetLocator() {
+            locate.Checked=false;
+            locate.Enabled=pattern.Enabled=false;
+        }
         void Read() {
             Text="LinkE-HS   |   下载器管理   |   "+Selected()+"   "+Selected().VersionLabel;
             var state=Selected().Read(); ShowCurrent(state.Current); edit.Show(state.Current); boot.Show(state.Defaults);
             edit.uart.Enabled=edit.debug.Enabled=boot.uart.Enabled=boot.debug.Enabled=state.SupportsHighZ;
+            locate.Enabled=pattern.Enabled=state.SupportsLocator;
+            if(!state.SupportsLocator) Log("此固件不支持蓝灯定位，请先升级。");
             if(!state.SupportsHighZ) Log("此固件不支持高阻开关，请先升级。");
             Log(Selected()+"  "+Selected().VersionLabel+"  "+(state.HighSpeed?"USB High Speed":"USB Full Speed")+"    PC8 采样 "+(state.PinHigh?"高":"低"));
         }
@@ -150,6 +197,7 @@ namespace LinkE {
             return "LinkE-HS "+(version==null?"版本未知":"v"+version)+"  ·  SWD / JTAG / SDI";
         }
         void RefreshList() {
+            ResetLocator();
             Text="LinkE-HS   |   下载器管理";
             var label=ImageLabel();
             if (!label.Equals(images.Items[0])) {
@@ -220,11 +268,20 @@ namespace LinkE {
             ForeColor=Color.FromArgb(29,51,75);
             ClientSize=new Size(938,668);
             LabelAt("探针 ID",22,20,72);
-            Put(devices,118,21,290,30);
+            Put(devices,118,21,218,30);
             devices.DropDownStyle=ComboBoxStyle.DropDownList;
-            devices.SelectedIndexChanged+=delegate { if(devices.SelectedIndex>=0) Try(Read); };
-            ButtonAt("刷新",419,17,80,RefreshList);
-            Put(status,520,19,394,30).TextAlign=ContentAlignment.MiddleLeft;
+            devices.SelectedIndexChanged+=delegate { ResetLocator(); if(devices.SelectedIndex>=0) Try(Read); };
+            ButtonAt("刷新",346,17,70,RefreshList);
+            Put(locate,435,19,97,30,"蓝灯定位");
+            Put(pattern,536,21,84,30);
+            pattern.DropDownStyle=ComboBoxStyle.DropDownList;
+            pattern.Items.AddRange(new[]{"单闪","双闪","三闪"});
+            pattern.SelectedIndex=1;
+            ResetLocator();
+            locate.CheckedChanged+=delegate { UpdateLocator(); };
+            pattern.SelectedIndexChanged+=delegate { if(locate.Checked) UpdateLocator(); };
+            locatorTimer.Tick+=delegate { UpdateLocator(); };
+            Put(status,635,19,279,30).TextAlign=ContentAlignment.MiddleLeft;
             LabelAt("当前状态",22,70,92);
             Put(live,118,69,646,32,"未读取").TextAlign=ContentAlignment.MiddleLeft;
             live.ForeColor=Color.FromArgb(12,84,120);
@@ -240,7 +297,7 @@ namespace LinkE {
             ButtonAt("切到 RV",118,285,160,()=>Mode(true));
             ButtonAt("切到 ARM",290,285,160,()=>Mode(false));
             ButtonAt("WCH-LinkUtility",462,285,299,Firmware.OpenUtility);
-            ButtonAt("进入 IAP",773,285,141,delegate {Selected().EnterIap(); Log("已进入 WCH IAP。");RefreshList();});
+            ButtonAt("进入 IAP",773,285,141,delegate {locate.Checked=false; Selected().EnterIap(); Log("已进入 WCH IAP。");RefreshList();});
             LabelAt("应用固件",22,341,90);
             Put(images,118,342,461,32);
             images.DropDownWidth=461;
@@ -288,7 +345,11 @@ namespace LinkE {
             Put(log,22,471,892,175);
             log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.BackColor=Color.White;
             Shown+=delegate { Try(RefreshList); };
-            FormClosing+=delegate(object sender,FormClosingEventArgs e) {if(flashing) e.Cancel=true;};
+            FormClosing+=delegate(object sender,FormClosingEventArgs e) {
+                if(flashing) e.Cancel=true;
+                else locate.Checked=false;
+            };
+            FormClosed+=delegate {locatorTimer.Dispose();};
         }
     }
 }

@@ -11,6 +11,8 @@ void port_enable(bool enable);
 bool debug_high_z(void);
 void rst_mode(bool high_z, bool low);
 void led(bool on);
+bool led_locate(uint8_t flashes);
+void led_service(void);
 void delay_us(unsigned us);
 void set_clock(uint32_t hz);
 uint8_t shift(unsigned bits, bool tms, uint8_t tdi);

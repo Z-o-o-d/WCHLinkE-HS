@@ -93,7 +93,7 @@ void report_state(uint8_t *dst, bool hs)
     dst[4] = 2;
     dst[5] = power_get() | ((GPIOC->OUTDR & 256) ? 0 : 4) | (route << 3) | isolation;
     dst[6] = defaults | (hs ? 128 : 0);
-    dst[7] = 2 | ((GPIOC->INDR & 256) ? 1 : 0); // bit 1: high-Z support
+    dst[7] = 2 | 4 | ((GPIOC->INDR & 256) ? 1 : 0); // bit 1: high-Z, bit 2: blue LED locator
 }
 
 // LinkE-R0-1v3: same boot selection record used by the two supplied
@@ -142,6 +142,7 @@ bool control_request(const uint8_t *p)
     case 2: case 5:
         if (p[6] == 2) bits = (bits & ~Z_MASK) | (defaults & Z_MASK);
         return valid(bits) && save(bits);
+    case 6: return led_locate(p[5]);
     case 0x49: return p[5] == 0xa5 && arm_iap();
     case 3:
         if (rst_high_z() || !p[5] || p[5] > 50) return false;

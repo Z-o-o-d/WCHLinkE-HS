@@ -8,6 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace LinkE {
     public enum ResetRoute { Manual, MCU, JTAG }
+    public enum LocatorMode : byte { Off, Single, Double, Triple }
     public struct Outputs {
         public bool V33, V5, ResetLow, UartHighZ, DebugHighZ;
         public ResetRoute Route;
@@ -29,7 +30,7 @@ namespace LinkE {
     }
     public class ProbeState {
         public Outputs Current, Defaults;
-        public bool HighSpeed, PinHigh, SupportsHighZ;
+        public bool HighSpeed, PinHigh, SupportsHighZ, SupportsLocator;
         public override string ToString() {
             return (HighSpeed?"USB HS":"USB FS")+" | "+Current+" | PC8="+(PinHigh?"1":"0")+" | Boot: "+Defaults;
         }
@@ -70,7 +71,7 @@ namespace LinkE {
         Probe(string p) {path=p;}
         SafeFileHandle Open() {
             var h=CreateFile(path,0xc0000000,3,IntPtr.Zero,3,0,IntPtr.Zero);
-            if (h.IsInvalid) throw new IOException("无法打开电源接口，请刷新设备。");
+            if (h.IsInvalid) throw new IOException("无法打开控制接口，请刷新设备。");
             return h;
         }
         public static IEnumerable<Probe> Find() {
@@ -99,7 +100,18 @@ namespace LinkE {
             if(!HidD_GetFeature(h,r,9) || Encoding.ASCII.GetString(r,1,4)!="LEHS" || r[5]!=2)
                 throw new IOException("需要 LinkE-HS 控制协议 v2，请先升级探针。");
             return new ProbeState {Current=Outputs.Decode(r[6]), Defaults=Outputs.Decode(r[7]),
-                HighSpeed=(r[7]&128)!=0, PinHigh=(r[8]&1)!=0, SupportsHighZ=(r[8]&2)!=0};
+                HighSpeed=(r[7]&128)!=0, PinHigh=(r[8]&1)!=0, SupportsHighZ=(r[8]&2)!=0,
+                SupportsLocator=(r[8]&4)!=0};
+        }
+        // One heartbeat. The probe restores its normal indicator after one second.
+        public void Locate(LocatorMode mode) {
+            byte value=(byte)mode;
+            if(value>3) throw new ArgumentOutOfRangeException("mode");
+            const byte cmd=6;
+            byte[] frame={0,76,69,72,83,2,value,cmd,(byte)(90^cmd^value)};
+            using(var h=Open()) {
+                if(!HidD_SetFeature(h,frame,frame.Length)) throw new IOException("蓝灯定位命令发送失败。");
+            }
         }
         public void EnterIap() {
             if(Firmware.Count(0x4348,0x55e0)!=0) throw new IOException("请先断开其他 IAP 设备。");

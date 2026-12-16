@@ -281,6 +281,7 @@ int main(void)
     U->CONTROL |= USBHS_UC_DEV_PU_EN;
     // Single-buffer polling. INT_BUSY NAKs new traffic during a transaction.
     for (;;) {
+        led_service();
         if (config) cdc_service();
         uint8_t flags = U->INT_FG;
         if (flags & USBHS_UIF_BUS_RST) {
