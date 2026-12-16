@@ -15,41 +15,62 @@ namespace LinkE {
             if(!Regex.IsMatch(s,@"^0x[0-9a-fA-F]{1,8}$")) throw new FormatException("需要 0x 开头的 32 位十六进制 ID");
             return UInt32.Parse(s.Substring(2),NumberStyles.HexNumber,CultureInfo.InvariantCulture);
         }
-        public static string Lookup(string bus,string value) {
-            if(String.Equals(bus,"sdi",StringComparison.OrdinalIgnoreCase)) bus="rv";
-            uint id=Hex(value);
-            var rows=new List<string>();
+        static string Normalize(string bus) {
+            switch(bus.ToUpperInvariant()) {
+                case "SWD": case "ARM-SWD": return "ARM-SWD";
+                case "RV": case "SDI": case "WCH-SDI": return "WCH-SDI";
+                case "RV-SWD": return "RV-SWD";
+                case "JTAG": return "JTAG";
+                default: throw new ArgumentException("WCH-SDI | JTAG | ARM-SWD | RV-SWD");
+            }
+        }
+        public static IEnumerable<string[]> Rows() {
+            int lineNo=1;
             foreach(string line in File.ReadLines(Table,Encoding.UTF8).Skip(1)) {
+                lineNo++;
                 if(String.IsNullOrWhiteSpace(line)) continue;
                 string[] c=line.Split(',');
-                if(c.Length!=5) throw new FormatException("chip-id.csv 需要五列");
-                if(!bus.Equals(c[0],StringComparison.OrdinalIgnoreCase)) continue;
-                uint mask=Hex(c[2]);
-                if((id&mask)==Hex(c[1])) rows.Add(c[3]+"  ·  "+c[4]);
+                if(c.Length==5) c=c.Concat(new[]{"","参考"}).ToArray();
+                if(c.Length!=7 || (Hex(c[1]) & Hex(c[2]))!=Hex(c[1]) || Hex(c[2])==0)
+                    throw new FormatException("chip-id.csv 第 "+lineNo+" 行无效");
+                c[0]=Normalize(c[0]);
+                yield return c;
             }
-            return rows.Count==0 ? "未收录该 ID，请核对芯片手册。":"候选型号（可能共用 ID）"+Environment.NewLine+String.Join(Environment.NewLine,rows);
+        }
+        public static string Lookup(string bus,string value) {return Guess(bus,value,null);}
+        static string Guess(string bus,string value,string source) {
+            string key=Normalize(bus);
+            uint id=Hex(value);
+            if(id==0 || id==uint.MaxValue) return "无有效 ID。";
+            var choices=Rows().Where(c=>(c[0]==key || (key=="RV-SWD" && c[0]=="WCH-SDI"))
+                && (source==null || (c[6]!="离线" && (c[5]=="" || c[5].Equals(source,StringComparison.OrdinalIgnoreCase))))
+                && (id & Hex(c[2]))==Hex(c[1]))
+                .OrderByDescending(c=>Hex(c[2])).Select(c=>c[3]).Distinct().ToArray();
+            if(choices.Length==0) return "未收录此 ID，暂时无法判断系列。";
+            return "推测型号  "+String.Join("  /  ",choices);
         }
         static string Field(string s,string pat) {
             return Regex.Match(s,pat,RegexOptions.IgnoreCase).Groups[1].Value;
         }
         public static void Detect(Probe probe,string bus,Action<string> report) {
-            bool swd=String.Equals(bus,"swd",StringComparison.OrdinalIgnoreCase);
-            bool sdi=String.Equals(bus,"sdi",StringComparison.OrdinalIgnoreCase);
-            if(!swd && !sdi && !String.Equals(bus,"jtag",StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("swd | jtag | sdi");
+            bus=Normalize(bus);
+            bool swd=bus=="ARM-SWD", rv=bus=="RV-SWD", sdi=bus=="WCH-SDI" || rv;
             if(!Regex.IsMatch(probe.Serial,@"\A[0-9A-Fa-f]{8,10}\z") || Probe.Find().Count(p=>p.Serial==probe.Serial)!=1)
                 throw new IOException("需要唯一的下载器序列号。");
-            string cmd=sdi?"init; wch_chip_id; echo [targets]":swd?
-                "swd newdap detect cpu -irlen 4; dap create detect.dap -chain-position detect.cpu; target create detect.cpu cortex_m -dap detect.dap; init; echo [mdw 0xe000ed00]; echo [mdw 0xe0042000]":
+            string cmd=sdi?"init; wch_chip_id; echo [targets]":swd?"init; arm_ids":
                 "jtag newtap detect cpu -irlen 5; init; scan_chain";
+            string config=sdi?"wch-id.cfg":swd?"arm-id.cfg":"linke.cfg";
             var start=new ProcessStartInfo {
                 WorkingDirectory=Root,FileName=Path.Combine(Root,"OpenOCD","openocd.exe"),
                 CreateNoWindow=true,UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true,
-                Arguments="-f "+(sdi?"wch-sdi.cfg":swd?"swd.cfg":"linke.cfg")+" -c \"adapter serial "+probe.Serial+
+                Arguments=(sdi?"-c \"set wch_mode "+(rv?"5":"4")+"\" ":"")+"-f "+config+" -c \"adapter serial "+probe.Serial+
                     "; gdb port disabled; tcl port disabled; telnet port disabled; "+cmd+"; shutdown\""
             };
             string log=Run(start);
             if(log.IndexOf("serial="+probe.Serial,StringComparison.OrdinalIgnoreCase)<0)
                 throw new IOException("未打开指定探针，请关闭其他调试工具并刷新。");
+            if(sdi && log.IndexOf("Returned data 00",StringComparison.OrdinalIgnoreCase)<0)
+                throw new IOException("探针未建立 "+bus+" 连接，请检查固件版本和目标接线。");
             Decode(bus,log,report);
         }
         public static void DetectRv(Action<string> report) {
@@ -72,30 +93,37 @@ namespace LinkE {
                 string log=stdout.Result+"\n"+stderr.Result;
                 if(p.ExitCode!=0) {
                     string reason=log.Split('\n').FirstOrDefault(l=>l.StartsWith("Error:"));
+                    if (log.IndexOf("Returned data ff",StringComparison.OrdinalIgnoreCase)>=0)
+                        throw new IOException("探针未建立连接，请核对接口、目标接线和探针固件版本。");
                     throw new IOException("OpenOCD 识别失败 "+p.ExitCode+" "+reason);
                 }
                 return log;
             }
         }
         public static void Decode(string bus,string log,Action<string> report) {
-            bool swd=String.Equals(bus,"swd",StringComparison.OrdinalIgnoreCase);
-            bool rv=String.Equals(bus,"rv",StringComparison.OrdinalIgnoreCase) || String.Equals(bus,"sdi",StringComparison.OrdinalIgnoreCase);
-            string id=rv?Field(log,@"0x1ffff704:\s*([0-9a-f]{8})"):
-                swd?Field(log,@"0xe0042000:\s*([0-9a-f]{8})"):Field(log,@"tap/device found:\s*0x([0-9a-f]{8})");
+            bus=Normalize(bus);
+            bool arm=bus=="ARM-SWD", jtag=bus=="JTAG";
+            string address=jtag?"TAP":"0x1FFFF704";
+            string id="";
+            if(arm) {
+                var match=Regex.Match(log,@"(0x(?:e0042000|e0044000|40015800|40013400|40007080|5c001000|10000100|41002018)):\s*([0-9a-f]{8})\b",RegexOptions.IgnoreCase);
+                address=match.Groups[1].Value;
+                id=match.Groups[2].Value;
+            } else id=Field(log,jtag?@"tap/device found:\s*0x([0-9a-f]{8})":@"0x1ffff704:\s*([0-9a-f]{8})");
             string cpu=Field(log,@"0xe000ed00:\s*([0-9a-f]{8})");
             string dp=Field(log,@"SWD DPIDR\s+0x([0-9a-f]{8})");
             if(id.Length!=8 || id=="00000000" || id.ToUpperInvariant()=="FFFFFFFF") {
                 if(dp.Length==8) report("SWD DPIDR 0x"+dp);
                 if(cpu.Length==8) report("CPUID 0x"+cpu);
-                throw new IOException("无有效 Chip ID。请检查接口选择、目标板供电、接线和芯片是否支持此地址。");
+                throw new IOException("未读到有效 Chip ID，请核对接口选择、接线和供电。");
             }
             string raw="0x"+id.ToUpperInvariant();
-            report((rv?"RV SDI Chip ID  ":swd?"SWD Chip ID (DBG_ID)  ":"JTAG IDCODE  ")+raw);
-            if(rv && (log.Contains("found 2 harts") ||
-               (log.Contains("[ch32h417.cpu0] Examination succeed") && log.Contains("[ch32h417.cpu1] Examination succeed"))))
-                report("RISC-V  ·  2 harts");
-            if(swd && cpu.Length==8 && dp.Length==8) report("CPUID 0x"+cpu.ToUpperInvariant()+"    DPIDR 0x"+dp.ToUpperInvariant());
-            report(Lookup(bus,raw));
+            report(bus+(jtag?" TAP ID  ":" Chip ID  ")+raw);
+            if(log.Contains("found 2 harts") || (log.Contains("[ch32h417.cpu0] Examination succeed") &&
+                log.Contains("[ch32h417.cpu1] Examination succeed"))) report("RISC-V  ·  2 harts");
+            if(arm && cpu.Length==8) report("CPUID 0x"+cpu.ToUpperInvariant()+"   "+address+
+                (dp.Length==8?"    DPIDR 0x"+dp.ToUpperInvariant():""));
+            report(Guess(bus,raw,address));
         }
     }
 }

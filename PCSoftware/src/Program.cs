@@ -43,7 +43,7 @@ namespace LinkE {
                             Route=(ResetRoute)Enum.Parse(typeof(ResetRoute),a[5],true)};
                         Console.WriteLine(a[0]=="apply" ? p.Apply(o) : p.SaveDefaults(o));
                         break;
-                    default: throw new ArgumentException("list | read ID | apply/save ID V33 V5 RST_LOW Manual/MCU/JTAG | pulse ID ms | iap ID | identify-iap | rv | arm | stage/update/flash hs/stock/jtag");
+                    default: throw new ArgumentException("list | detect ID WCH-SDI/JTAG/ARM-SWD/RV-SWD | lookup MODE 0xID | read ID | apply/save ID V33 V5 RST_LOW Manual/MCU/JTAG | pulse ID ms | iap ID | identify-iap | rv | arm | stage/update/flash hs/stock/jtag");
                 }
                 return 0;
             } catch(Exception ex) {Console.Error.WriteLine(ex.Message);return 1;}
@@ -54,7 +54,11 @@ namespace LinkE {
         readonly ComboBox devices=new ComboBox(), images=new ComboBox(), bus=new ComboBox();
         readonly Label status=new Label();
         readonly TextBox log=new TextBox();
-        readonly Options now=new Options(), boot=new Options();
+        readonly Options edit=new Options(), boot=new Options();
+        readonly Label live=new Label();
+        void ShowCurrent(Outputs o) {
+            live.Text="3.3 V  "+(o.V33?"开":"关")+"       5 V  "+(o.V5?"开":"关")+"       RST  "+(o.ResetLow?"拉低":"释放")+"       "+new[]{"手动","MCU · nRESET","JTAG · nTRST"}[(int)o.Route];
+        }
         static readonly string[] keys={"hs","stock","jtag"};
         class Options {
             public CheckBox a=new CheckBox(),b=new CheckBox(),low=new CheckBox();
@@ -100,12 +104,12 @@ namespace LinkE {
             return p;
         }
         void Read() {
-            var state=Selected().Read(); now.Show(state.Current); boot.Show(state.Defaults);
+            var state=Selected().Read(); ShowCurrent(state.Current); edit.Show(state.Current); boot.Show(state.Defaults);
             Log(Selected().ToString()+"  "+(state.HighSpeed?"USB High Speed":"USB Full Speed")+"    PC8 采样 "+(state.PinHigh?"高":"低"));
         }
         void RefreshList() {
             status.Text=Devices();
-            string old=devices.Text;
+            string old=devices.Text; live.Text="未读取";
             devices.Items.Clear();
             foreach(var p in Probe.Find()) devices.Items.Add(p);
             if(devices.Items.Count==1) devices.SelectedIndex=0;
@@ -122,13 +126,13 @@ namespace LinkE {
         async void Detect() {
             Enabled=false;
             try {
-                if(bus.SelectedIndex==3) {
+                if(bus.Text=="WCH-SDI" && devices.Items.Count==0 && Firmware.Count(0x1a86,0x8010)==1) {
                     Log("原厂 RV  ·  SDI  读取 CH32H41x");
                     await Task.Run(()=>ChipDetector.DetectRv(s=>Invoke(new Action<string>(Log),s)));
                     return;
                 }
                 var p=Selected();
-                string transport=new[]{"swd","jtag","sdi"}[bus.SelectedIndex];
+                string transport=bus.Text;
                 Log(p+"  "+transport.ToUpperInvariant()+"  读取目标芯片 ID");
                 await Task.Run(()=>ChipDetector.Detect(p,transport,s=>Invoke(new Action<string>(Log),s)));
             } catch(Exception ex) {if(!IsDisposed) Log(ex.Message);}
@@ -163,55 +167,74 @@ namespace LinkE {
             MaximizeBox=false;
             BackColor=Color.FromArgb(244,247,250);
             ForeColor=Color.FromArgb(29,51,75);
-            ClientSize=new Size(722,622);
-            LabelAt("探针 ID",22,20,90);
-            Put(devices,95,21,191,30);
+            ClientSize=new Size(722,668);
+            LabelAt("探针 ID",22,20,72);
+            Put(devices,95,21,226,30);
             devices.DropDownStyle=ComboBoxStyle.DropDownList;
             devices.SelectedIndexChanged+=delegate { if(devices.SelectedIndex>=0) Try(Read); };
-            ButtonAt("刷新",290,17,75,RefreshList);
-            Put(status,379,19,335,30).TextAlign=ContentAlignment.MiddleLeft;
-            Row(now,76,"当前状态");
-            ButtonAt("立即应用",557,74,141,delegate {var s=Selected().Apply(now.Get());now.Show(s.Current);Log("已应用当前状态，未修改上电默认值。");},true);
-            Row(boot,124,"上电默认");
-            ButtonAt("保存默认",557,122,141,delegate {var s=Selected().SaveDefaults(boot.Get());boot.Show(s.Defaults); Log("已保存，下次探针上电生效。");});
-            LabelAt("未勾选 RST 时释放引脚。切换电源前请核对目标板供电。",22,174,487);
-            ButtonAt("脉冲复位 10 ms",512,171,186,delegate{now.Show(Selected().Pulse().Current); Log("RST 脉冲完成，已释放。");});
-            Put(new Label{BackColor=Color.FromArgb(202,214,226)},22,221,676,1);
-            LabelAt("原厂模式",22,241,90);
-            ButtonAt("切到 RV",118,239,121,()=>Mode(true));
-            ButtonAt("切到 ARM",250,239,121,()=>Mode(false));
-            ButtonAt("WCH-LinkUtility",384,239,181,Firmware.OpenUtility);
-            ButtonAt("进入 IAP",575,239,123,delegate {Selected().EnterIap(); Log("已进入 WCH IAP。");RefreshList();});
-            LabelAt("应用固件",22,295,90);
-            Put(images,118,296,306,32);
+            ButtonAt("刷新",327,17,66,RefreshList);
+            Put(status,400,19,312,30).TextAlign=ContentAlignment.MiddleLeft;
+            LabelAt("当前状态",22,70,92);
+            Put(live,118,69,430,32,"未读取").TextAlign=ContentAlignment.MiddleLeft;
+            live.ForeColor=Color.FromArgb(12,84,120);
+            ButtonAt("重新读取",557,68,141,delegate { ShowCurrent(Selected().Read().Current); });
+            Row(edit,118,"设置状态");
+            ButtonAt("立即应用",557,116,141,delegate {var s=Selected().Apply(edit.Get());ShowCurrent(s.Current);Log("已应用设置，上电状态保持不变。");},true);
+            Row(boot,166,"上电状态");
+            ButtonAt("保存上电状态",557,164,141,delegate {var s=Selected().SaveDefaults(boot.Get());boot.Show(s.Defaults);ShowCurrent(s.Current);Log("已保存，下次探针上电生效。");});
+            LabelAt("未勾选 RST 时释放引脚。切换电源前请核对目标板供电。",22,220,487);
+            ButtonAt("脉冲复位 10 ms",512,217,186,delegate{ShowCurrent(Selected().Pulse().Current); Log("RST 脉冲完成，已释放。");});
+            Put(new Label{BackColor=Color.FromArgb(202,214,226)},22,267,676,1);
+            LabelAt("原厂模式",22,287,90);
+            ButtonAt("切到 RV",118,285,121,()=>Mode(true));
+            ButtonAt("切到 ARM",250,285,121,()=>Mode(false));
+            ButtonAt("WCH-LinkUtility",384,285,181,Firmware.OpenUtility);
+            ButtonAt("进入 IAP",575,285,123,delegate {Selected().EnterIap(); Log("已进入 WCH IAP。");RefreshList();});
+            LabelAt("应用固件",22,341,90);
+            Put(images,118,342,306,32);
             images.DropDownWidth=400;
             images.DropDownStyle=ComboBoxStyle.DropDownList;
             images.Items.AddRange(new[]{"LinkE-HS  ·  CMSIS-DAP / SWD + JTAG","WCH-LinkE  ·  原厂 RV / ARM","WCH-LinkE  ·  原厂高速 JTAG"});
             images.SelectedIndex=0;
-            ButtonAt("直接写入",434,292,105,Flash,true);
-            ButtonAt("原厂升级工具",548,292,150,delegate {
+            ButtonAt("直接写入",434,338,105,Flash,true);
+            ButtonAt("原厂升级工具",548,338,150,delegate {
                 string kind=keys[images.SelectedIndex];
                 Firmware.OpenUpdater(kind);
                 Log("已预置 "+Firmware.Image(kind)+"，请核对后点击 UPDATE FIRMWARE。");
             });
-            LabelAt("自研版可点进入 IAP，原厂版按住 IAP 插入 USB。升级时仅保留一只 IAP 设备。",22,333,677);
-            LabelAt("目标 MCU",22,378,92);
-            Put(bus,118,378,245,32);
+            LabelAt("自研版可点进入 IAP，原厂版按住 IAP 插入 USB。升级时仅保留一只 IAP 设备。",22,379,677);
+            LabelAt("目标 MCU",22,424,92);
+            Put(bus,118,424,245,32);
             bus.DropDownStyle=ComboBoxStyle.DropDownList;
-            bus.Items.AddRange(new[]{"SWD  ·  GD32 / STM32","JTAG  ·  HPM / Andes","SDI  ·  CH32H417","原厂 RV  ·  CH32H41x"});
+            bus.Items.AddRange(new[]{"WCH-SDI","JTAG","ARM-SWD","RV-SWD"});
             bus.SelectedIndex=0;
-            ButtonAt("识别 MCU",375,375,147,Detect,true);
-            ButtonAt("查看 ID 对照表",534,375,164,delegate {
-                using(var f=new Form{Text="Chip ID 对照表",Size=new Size(900,450),StartPosition=FormStartPosition.CenterParent})
-                using(var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,
-                    RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.AllCells}) {
-                    foreach(string name in new[]{"接口","匹配值","掩码","候选型号","依据和限制"}) grid.Columns.Add(name,name);
-                    foreach(string row in File.ReadLines(ChipDetector.Table).Skip(1)) if(row.Trim().Length!=0) grid.Rows.Add(row.Split(','));
-                    f.Controls.Add(grid);
+            ButtonAt("读取并猜测",375,421,147,Detect,true);
+            ButtonAt("查看 ID 对照表",534,421,164,delegate {
+                using(var f=new Form{Text="Chip ID 对照表",Size=new Size(1060,570),StartPosition=FormStartPosition.CenterParent,Font=Font})
+                using(var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,
+                    RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
+                    AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells,BackgroundColor=Color.White}) {
+                    var top=new Panel{Dock=DockStyle.Top,Height=48};
+                    var search=new TextBox{Left=139,Top=9,Width=340};
+                    var count=new Label{Left=495,Top=12,Width=380};
+                    top.Controls.AddRange(new Control[]{new Label{Left=10,Top=12,Text="搜索型号或 ID",Width=126},search,count});
+                    foreach(string name in new[]{"接口","匹配值","掩码","候选型号","依据和限制","地址","验证"}) grid.Columns.Add(name,name);
+                    grid.Columns[3].FillWeight=210; grid.Columns[4].FillWeight=175; grid.Columns[6].FillWeight=74;
+                    grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+                    var rows=ChipDetector.Rows().ToArray();
+                    Action filter=delegate {
+                        grid.Rows.Clear();
+                        foreach(var c in rows) if(c.Any(v=>v.IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0)) grid.Rows.Add(c);
+                        count.Text=grid.Rows.Count+" / "+rows.Length+" 条规则";
+                    };
+                    search.TextChanged+=delegate {filter();};
+                    f.Controls.Add(grid); f.Controls.Add(top);
+                    filter();
+                    f.Shown+=delegate {search.Focus();};
                     f.ShowDialog(this);
                 }
             });
-            Put(log,22,425,676,175);
+            Put(log,22,471,676,175);
             log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.BackColor=Color.White;
             Shown+=delegate { Try(RefreshList); };
             FormClosing+=delegate(object sender,FormClosingEventArgs e) {if(flashing) e.Cancel=true;};

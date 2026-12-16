@@ -29,5 +29,7 @@ unsigned sdi_cmd(const uint8_t *p, unsigned n, uint8_t *out);
 bool dtm_begin(void);
 bool dtm_active(void);
 void dtm_off(void);
+void rvswd_start(void);
+bool rvswd_frame(uint8_t reg,bool write,uint32_t *data);
 bool sdi_frame(uint8_t reg,bool write,uint32_t *data);
 uint8_t dtm_shift(unsigned bits,bool tms,uint8_t tdi);

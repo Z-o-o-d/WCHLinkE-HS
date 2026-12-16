@@ -2,6 +2,21 @@
 
 适用于本次实测的 WCH-LinkE R0-1v3（CH32V305）。保留 WCH 原厂 IAP，替换应用固件。电脑端包含 C# 图形切换器、命令行和 x86 .NET Framework 类库。
 
+项目资料和源码入口为 [Z-o-o-d/WCHLinkE-HS](https://github.com/Z-o-o-d/WCHLinkE-HS)。首次使用可直接看[刷固件](#给下载器刷固件)和[电源设置](#电源和-rst)。
+
+## 从 USB 找到项目资料
+
+自研固件使用 USB `1209:0001`。工具可读取标准字符串描述符获取项目链接和功能列表，无需进入 IAP、打开串口或访问目标 MCU。识别同型号的不同探针请用序列号。
+
+| USB 字段 | 返回内容 |
+| --- | --- |
+| iManufacturer | `LinkE-HS \| Docs: https://github.com/Z-o-o-d/WCHLinkE-HS` |
+| iProduct | `LinkE-HS CMSIS-DAP` |
+| iSerialNumber | 从探针芯片 UID 生成的 10 位 ID |
+| iConfiguration | `CMSIS-DAP v2 / SWD / JTAG / WCH-SDI / UART / HID Power + RST` |
+
+Windows 下的 HID 枚举也能读到厂商字段。Linux 可用 `lsusb -v -d 1209:0001`。本项目提供[描述符检查脚本](PCSoftware/tests/usb_descriptors.py)，使用 Python、pyusb 和 libusb-package。关闭占用调试接口的软件后，运行 `python PCSoftware/tests/usb_descriptors.py --id AEDF581EB6`，将 ID 换成本机的探针序列号。脚本会校验短请求和跨 64 字节数据包的完整响应。
+
 ## 目录说明
 
 日常使用直接打开 [dist/LinkE-Switcher.exe](dist/LinkE-Switcher.exe)。命令行使用 [dist/linkectl.exe](dist/linkectl.exe)。以下示例从仓库根目录运行。
@@ -71,7 +86,11 @@ $ctl = '.\dist\linkectl.exe'
 
 ## 电源和 RST
 
-“立即应用”修改当前输出。“保存默认”写入探针 Flash，下次上电生效。保存过的值优先于固件内置默认值，升级应用后也可能保留。希望立即生效且重启后保持时，两行都设置。命令参数依次是 ID、3.3 V、5 V、RST 拉低、路由。1 表示勾选，0 表示取消。
+- **当前状态** 只读显示探针当前的输出和复位设置。点“重新读取”刷新。
+- **设置状态** 点“立即应用”即刻修改当前输出，保留上电设置。
+- **上电状态** 点“保存上电状态”将配置写入探针 Flash，下次上电生效。
+
+保存过的值优先于固件内置默认值，升级应用后也可能保留。希望立即生效且重启后保持时，两行都设置。命令参数依次是 ID、3.3 V、5 V、RST 拉低、路由。1 表示勾选，0 表示取消。
 
 ```powershell
 & $ctl apply AEDF581EB6 1 1 0 JTAG
@@ -113,9 +132,22 @@ $ocd = '.\dist\OpenOCD\openocd.exe'
 
 SWD 将接口文件换为 swd.cfg，再加载对应 MCU 的目标配置。用 SWCLK、SWDIO 和 GND，若接目标 nRESET 则选 MCU 路由。SWD、JTAG 已分别在 GD32 和 HPM5E31 实板验证。
 
-## 串口验证
+## 串口回环与 WCH-SDI 并发测试
 
-探针 TX 接目标 RX，RX 接 TX，共地。按 list 显示的 COM 号打开 115200、8N1，发送 `log` 并附加 CRLF。以下 PowerShell 示例在收到结束标记后释放端口。
+先断开目标板的 UART 信号，短接下载器自己的 TX 和 RX。并发测试时保留 CH32H417 的 SWIO、GND 和正常供电。退出其他串口程序和 OpenOCD。从仓库根目录运行，使用 Python 3.9 或更新版本并安装 pyserial。脚本会核对 COM 口和序列号。
+
+```powershell
+New-Item -ItemType Directory -Force PCSoftware/build | Out-Null
+python PCSoftware/tests/serial_loopback.py COM19 --id AEDF581EB6 --json PCSoftware/build/loopback.json
+python PCSoftware/tests/serial_sdi.py COM19 --id AEDF581EB6 --json PCSoftware/build/sdi.json
+python PCSoftware/tests/serial_sdi.py COM19 --id AEDF581EB6 --long --json PCSoftware/build/sdi-long.json
+```
+
+实测 1200 至 3000000 波特共 17 档，另测 5 档长包。两组共 66 轮，全部通过。[逐档结果](PCSoftware/tests/loopback-results.md) 包含同一探针并发访问目标的读数统计。
+
+## HPM DO 应用串口验证
+
+先拆除回环短接线。探针 TX 接目标 RX，RX 接 TX，共地。按 list 显示的 COM 号打开 115200、8N1，发送 `log` 并附加 CRLF。以下 PowerShell 示例在收到结束标记后释放端口。
 
 ```powershell
 $port = [System.IO.Ports.SerialPort]::new('COM19',115200)
@@ -149,26 +181,31 @@ p.SaveDefaults(settings);
 
 ## 识别 MCU 和查表
 
-选择下载器，在“目标 MCU”中选接口，点“识别 MCU”。日志先显示原始 ID，然后按 [dist/chip-id.csv](dist/chip-id.csv) 中的掩码查找所有候选。点“查看 ID 对照表”可查看全部规则。修改 CSV 后下次查询就会读取新内容。文件保存为 UTF-8，五列依次为接口、匹配值、掩码、候选型号、说明，字段内请勿使用英文逗号。匹配条件是 `(ID & mask) == value`。
+选好探针和接口，点“读取并猜测”。日志先显示原始 Chip ID 或 TAP ID，再显示所有匹配的候选型号。点“查看 ID 对照表”可按型号、ID 或地址搜索。多款芯片可能共用一个 ID，**烧录前仍需确认型号、Flash 算法和分区**。读取 ID 可能短暂停核。
 
-| 接口 | 读取内容 | 本次结果与限制 |
+| 接口 | 读取方式 | 结果与限制 |
 | --- | --- | --- |
-| SWD | 0xE0042000 的 DBG_ID，另列 CPUID、DPIDR | GD32 板 0x22020419。0x419 也被部分 STM32 共用，不能据此确认具体封装。仅适用于该寄存器布局 |
-| JTAG | 单 TAP，IR 长度 5 的 IDCODE | HPM5E31 实测 0x1000563D，多款 Andes 内核共享此值 |
-| SDI | LinkE-HS 单线接入，读取 CH32H417 的 0x1FFFF704 | 0x4172052D，按 0xFFFFFF0F 掩码匹配 CH32H417WEU |
-| 原厂 RV | 原厂固件与原厂 OpenOCD 双核配置 | 读取同一地址，作为对照。只接一只原厂 RV |
+| WCH-SDI | 单线 SWIO，读取 0x1FFFF704 | 实测 0x4172052D，推测 CH32H417WEU |
+| JTAG | 单 TAP、IR 长度 5，读取 IDCODE | HPM5E31 实测 0x1000563D，多款 Andes 内核共用 |
+| ARM-SWD | 按 Cortex-M CPUID 尝试对应的 ID 地址，取首个非零且非全 1 的值 | GD32 板实测 0x22020419，也匹配部分 STM32。读取范围见 [arm-id.cfg](Openocd/arm-id.cfg) |
+| RV-SWD | WCH 双线 CLK 和 IO，使用 WCH 系列 ID 表 | 实验功能，短帧协议尚未在适配的双线目标板实测 |
 
 ```powershell
-& $ctl detect COM19 sdi
-& $ctl detect COM19 swd
-& $ctl detect B235087A48 jtag
+# 按实际接线选一条
+& $ctl detect COM19 WCH-SDI
+& $ctl detect B235087A48 JTAG
+& $ctl detect COM19 ARM-SWD
+& $ctl detect COM19 RV-SWD
+# 另有原厂 RV 对照命令，仅接一只原厂 RV 探针时使用
 & $ctl detect-rv
-# 离线查表不需要连接设备
-& $ctl lookup rv 0x4172052D
-& $ctl lookup swd 0x22020419
+# 离线查表
+& $ctl lookup WCH-SDI 0x4172052D
+& $ctl lookup ARM-SWD 0x22020419
 ```
 
-以上命令按实际接线选择一条执行。ID 对照表只用于识别，不据此选择擦写算法。CH32H41x 映射来自 MounRiver SDK 的 ch32h417_dbgmcu.c。SWD 参考 [GD32F4xx DBG_ID 说明](https://raw.githubusercontent.com/CommunityGD32Cores/gigadevice-firmware-and-docs/main/GD32F4xx/GD32F4xx_User_Manual_Rev2.5.pdf#page=266) 和 [OpenOCD stm32f2x 驱动](https://github.com/openocd-org/openocd/blob/master/src/flash/nor/stm32f2x.c)。HPM 的 TAP ID 可查 HPM SDK 的 boards/openocd/soc/*.cfg。
+[chip-id.csv](dist/chip-id.csv) 收录 241 条规则，覆盖 ST、GD、HPM、WCH、AT32、Nordic、Microchip 等。UTF-8 文件每行依次为接口、匹配值、掩码、候选、说明、寄存器地址、验证状态，字段内避免英文逗号。匹配条件为 `(ID & mask) == value`。在线识别还会核对地址，跳过标记“离线”的规则。参考规则仅供推测，收录到表中的型号并非都已实测。旧版五列格式仍可读。
+
+规则参考本机 MounRiver SDK 的 DBGMCU 源码、HPM SDK 的 boards/openocd/soc 配置、[OpenOCD Flash 驱动](https://github.com/openocd-org/openocd/tree/master/src/flash/nor)、[Black Magic STM32/GD32/AT32 识别](https://github.com/blackmagic-debug/blackmagic/blob/main/src/target/stm32f1.c) 和 [AT32F43x 识别](https://github.com/blackmagic-debug/blackmagic/blob/main/src/target/at32f43x.c)。双线协议参考 [WCH 链路说明](https://github.com/ch32-riscv-ug/wch-protocols/blob/main/protocols/link-to-target.ja.md)。
 
 ## 用 HPM OpenOCD 连接 CH32H417
 

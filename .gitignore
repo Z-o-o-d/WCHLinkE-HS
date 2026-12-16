@@ -2,6 +2,7 @@
 build/
 dist/packages/
 dist/stage/
+dist/WCH/WCH-LinkUtility/LinkUtilityUI.ini
 __pycache__/
 *.spec
 *.[Zz][Ii][Pp]

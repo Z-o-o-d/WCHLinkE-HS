@@ -17,6 +17,17 @@ static const uint8_t *next_in;
 static unsigned remaining;
 static uint8_t scratch[160];
 
+// Basic USB inventories expose iManufacturer even when they skip configurations.
+// Keep the product, serial, interface names and DAP_Info strings stable.
+#define USB_MAKER VENDOR " | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS"
+#define USB_FEATURES "CMSIS-DAP v2 / SWD / JTAG / WCH-SDI / UART / HID Power + RST"
+static const char *const strings[] = {
+    USB_MAKER, PRODUCT, serial, "CMSIS-DAP v2", "LinkE-HS Power", USB_FEATURES
+};
+// utf16 also writes a terminating pair after the transmitted descriptor.
+_Static_assert(2 + 2 * sizeof(USB_MAKER) <= sizeof(scratch), "USB manufacturer too long");
+_Static_assert(2 + 2 * sizeof(USB_FEATURES) <= sizeof(scratch), "USB configuration too long");
+
 static const uint8_t device[] = {
     18,1,0,2,0xef,2,1,64, LOHI(0x1209),LOHI(0x0001),0,1,1,2,3,1
 };
@@ -26,7 +37,7 @@ static const uint8_t report[] = {
     0x09,2,0xb1,2,0x09,3,0x81,2,0xc0
 };
 static uint8_t cfg[] = {
-    9,2,123,0,4,1,0,0x80,250,
+    9,2,123,0,4,1,6,0x80,250,
     9,4,0,0,2,255,0,0,4,
     7,5,1,2,0,2,0, 7,5,0x81,2,0,2,0,
     9,4,1,0,1,3,0,0,5,
@@ -132,8 +143,7 @@ static void setup(void)
             REPLY(cfg);
         } else if (value == 0x300) REPLY(lang);
         else if (value == 0x3ee) REPLY(msft);
-        else if (value >= 0x301 && value <= 0x305) {
-            const char *strings[] = {VENDOR,PRODUCT,serial,"CMSIS-DAP v2","LinkE-HS Power"};
+        else if (value >= 0x301 && value < 0x301 + sizeof(strings)/sizeof(strings[0])) {
             size = utf16(scratch+2, strings[value-0x301]);
             scratch[0] = size;
             scratch[1] = 3;

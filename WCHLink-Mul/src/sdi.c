@@ -22,8 +22,10 @@ static void pulse_out(unsigned bits, uint32_t val)
     }
 }
 
+static bool two_wire;
 bool sdi_frame(uint8_t reg, bool write, uint32_t *data)
 {
+    if (two_wire) return rvswd_frame(reg,write,data);
     uint32_t output = GPIOA->CFGHR;
     uint32_t input = (output & ~(15u << 20)) | (8u << 20);
     pulse_out(9, 0x100 | (reg << 1) | write);
@@ -54,20 +56,25 @@ bool sdi_frame(uint8_t reg, bool write, uint32_t *data)
     return true;
 }
 
-// CMSIS-DAP vendor request 81 04 selects single-wire SDI with a virtual
+// Vendor request 81 04 selects SWIO, 81 05 selects RVSWD with a virtual
 // RISC-V DTM. Disconnect, bus reset or a new DAP_Connect clears the mode.
 unsigned sdi_cmd(const uint8_t *p, unsigned n, uint8_t *out)
 {
     out[0] = 0x81;
     out[1] = 0xff;
-    if (n < 2 || p[1] != 4) return 2;
+    if (n < 2 || (p[1] != 4 && p[1] != 5)) return 2;
     dap_reset();
-    PIN_SWDIO_TMS_CLR();
-    PIN_SWDIO_OUT_ENABLE();
-    led(true);
-    delay_us(2000);
-    PIN_SWDIO_TMS_SET();
-    delay_us(50);
+    two_wire = p[1] == 5;
+    if (two_wire) {
+        rvswd_start();
+    } else {
+        PIN_SWDIO_TMS_CLR();
+        PIN_SWDIO_OUT_ENABLE();
+        led(true);
+        delay_us(2000);
+        PIN_SWDIO_TMS_SET();
+        delay_us(50);
+    }
     uint32_t cfg = 0x5aa50400;
     for (unsigned i=0; i<2; ++i) {
         sdi_frame(0x7e, true, &cfg);
