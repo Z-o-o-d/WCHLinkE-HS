@@ -25,6 +25,7 @@ try {
         throw 'Stale chip table. Run PCSoftware/build-host.ps1'
     }
     foreach($p in $names) {
+        if($p -cin @('WCH-LinkUserManual.pdf','WCH-LinkSCH.pdf')){continue}
         if($p -cnotmatch '^(Openocd|WCHLink-Mul|PCSoftware)/|^(README\.md|\.gitattributes|\.gitignore|\.github/workflows/build\.yml)$'){throw "Unexpected project path: $p"}
         if($p -match '(^|/)build/|\.(bin|dll|exe|zip|log|hex|ihex|elf|axf|dump|s19|map|srec|dfu)$'){throw "Unexpected file: $p"}
     }

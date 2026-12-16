@@ -1,35 +1,84 @@
-# OpenOCD Windows x64 子项目
+# 用 OpenOCD 连接目标芯片
 
-从本目录即可构建。源码、Jim Tcl、四个 USB 相关库和 Windows 编译配置已纳入 Git，未使用 submodule。CMake 不联网下载依赖。首次构建需要本机提供 64 位 MinGW-w64 GCC、CMake 3.20 或更新版本、Ninja、Python 3 和 PowerShell 7。
+[返回使用指南](../README.md) · [查看接线](../README.md#接口接线) · [下载 Windows 整包](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkE-HS-Windows.zip)
 
-## 构建与检查
+## 选择探针
+
+确认目标板已供电、探针与目标共地、**下载口高阻** 已取消。先关闭其他占用 CMSIS-DAP 的程序。以下命令都在解压后的 `LinkE-HS` 目录中用 PowerShell 执行。
 
 ```powershell
-# 当前目录为 Openocd
-.\build-windows.ps1 -Destination .\build\release
-# 临时指定编译器和并发数
-.\build-windows.ps1 -Gcc C:\msys64\mingw64\bin\gcc.exe -Jobs 6
-# 复查已解压的发行包
-.\test-windows.ps1 -Directory ..\dist\OpenOCD
+.\linkectl.exe list
+$probeId = Read-Host '请输入列表中的 10 位探针 ID'
+$ocd = '.\OpenOCD\openocd.exe'
+.\linkectl.exe locate $probeId 2 5
 ```
 
-默认安装到主项目的 `dist/OpenOCD`。中间文件在 `Openocd/build`，后续编译由 Ninja 按需更新。部署时保留 EXE、四个 DLL、scripts 和许可证目录。检查脚本会从 PATH 移除开发工具，加载 CMSIS-DAP USB bulk、注册 hpm_xpi 测试 Flash bank，并用 [接口基准表](windows/adapters.txt) 比较全部 28 个适配器和传输模式。此过程不连接目标板。通过检查表示驱动已编入且能注册，各种探针仍需各自的硬件验证。
+确认选中的探针蓝灯每秒双闪。OpenOCD 的 `adapter serial` 和下方烧录脚本使用探针序列号，请勿填写 COM 口或目标芯片 ID。
 
-## 固定的源码版本
-
-| 目录 | 版本与来源 | 用途 |
+| 目标 | 接线 | 使用入口 |
 | --- | --- | --- |
-| [source](source/) | [WCHLinkExHPM 6f65b9c](https://github.com/Z-o-o-d/WCHLinkExHPM/tree/6f65b9c192a7c929b771d83f43cbeb42a0984d7d)，基于 OpenOCD 0.12.0+dev | HPM XPI、CH347、CMSIS-DAP 和其他适配器 |
-| [source/jimtcl](source/jimtcl/) | [Jim Tcl f160866](https://github.com/msteveb/jimtcl/tree/f160866171457474f7c4d6ccda70f9b77524407e) | 内置脚本解释器 |
-| [third_party/libusb](third_party/libusb/) | [libusb 1.0.28](https://github.com/libusb/libusb/tree/v1.0.28) | USB 通信 |
-| [third_party/hidapi](third_party/hidapi/) | [HIDAPI 0.15.0](https://github.com/libusb/hidapi/tree/hidapi-0.15.0) | HID 通信 |
-| [third_party/libftdi](third_party/libftdi/) | [libftdi 1.5](https://www.intra2net.com/en/developer/libftdi/download.php) | FTDI 设备 |
-| [third_party/libjaylink](third_party/libjaylink/) | [libjaylink 0.4.0](https://gitlab.zapb.de/libjaylink/libjaylink/-/tree/0.4.0) | J-Link 通信 |
+| HPM5E31 | TCK、TMS、TDI、TDO、GND | [JTAG](#jtag) |
+| STM32、GD32 等 Cortex-M | SWCLK、SWDIO、GND | [ARM-SWD](#arm-swd) |
+| CH32H417 | SWDIO 接 SWIO，另接 GND | [WCH-SDI](#wch-sdi) |
 
-本项目保留已验证的 HPM 分支。官方 v0.12.0 缺少这套 hpm_xpi Flash 驱动和 CH347 适配器。当前 Windows 构建使用 [CMakeLists.txt](CMakeLists.txt) 以及 [Windows 配置](windows/)，源文件列表来自已通过测试的 MinGW 构建。内置 Tcl 脚本在编译时从源文件生成。保留上游许可证，去除了无关的示例二进制、嵌套 CI 和预编译镜像。ULINK 和 ANGIE 等需要额外设备固件的适配器仍可能需要自行提供相应文件。
+## JTAG
 
-[hpm/soc](hpm/soc/) 收录 HPM SDK v1.12.1 中本板所需的 4 个 Tcl 配置文件，保留 [HPMicro BSD-3-Clause 许可](hpm/LICENSE)。
+### 扫描 HPM5E31
 
-## 维护
+```powershell
+.\flash-hpm5e31.ps1 -Id $probeId
+```
 
-升级源码时同时复核 [源文件列表](windows/sources.cmake)、[OpenOCD 配置](windows/openocd/config.h)、Jim Tcl 的静态扩展和各库版本。版本固定在当前主仓库提交内，构建不跟踪上游分支。默认保留原有的 28 个适配器配置，变更驱动集合时须复核测试基准。项目的接口和板卡配置保存在本目录顶层，通用 Tcl 配置位于 source/tcl。
+不加 `-Write` 只扫描。查看输出中的探针序列号、`0x1000563D` 和 `HPM_SCAN_OK_`。多个型号可能共用同一 TAP ID，请另外核对目标板型号。
+
+### 写入 HPM5E31 的指定分区
+
+> [!WARNING]
+> 脚本固定使用 HPM5E31IPB1 的 XPI0 配置，从 `0x80040000` 写入，最多 **159744 字节**，末地址 `0x80066FFF`。它会擦除涉及的扇区，且不会自动备份。只有在 BIN 的链接地址、Flash 类型和分区范围都匹配时才执行。整片镜像或其他分区请使用与板卡匹配的烧录配置。
+
+把目标应用 BIN 路径替换为自己的文件。写入完成后脚本会校验内容并复位运行。请检查命令是否成功结束。
+
+```powershell
+.\flash-hpm5e31.ps1 -Id $probeId -Image .\application.bin -Write
+```
+
+## ARM-SWD
+
+先读 ID。共用 ID 的器件可能出现多个候选型号。
+
+```powershell
+.\linkectl.exe detect $probeId ARM-SWD
+```
+
+调试时，使用 `swd.cfg` 选择探针，再加载目标芯片的 OpenOCD 配置。下例仅用于 **STM32F1**。使用其他系列时，先将配置替换为与实际芯片匹配的文件。外接 NRST 时，在管理工具中选择 **MCU · nRESET** 路由。
+
+```powershell
+& $ocd -s .\OpenOCD\scripts -f .\swd.cfg -c "adapter serial $probeId" -f target/stm32f1x.cfg -c 'bindto 127.0.0.1; tcl port disabled; telnet port disabled; init'
+```
+
+保持窗口运行。在兼容的 GDB 中执行 `target extended-remote 127.0.0.1:3333`。选择烧录算法前，核对芯片具体型号与 Flash 容量。
+
+## WCH-SDI
+
+CH32H417 使用单线连接，SWDIO 接目标 PB9，SWCLK 留空。读取 ID 时核 0 可能短暂停止。以下命令显示 Chip ID 和两个核的状态，完成后退出。
+
+```powershell
+& $ocd -f .\wch-sdi.cfg -c "adapter serial $probeId" -c 'gdb port disabled; tcl port disabled; telnet port disabled; init; wch_chip_id; echo [targets]; shutdown'
+```
+
+如需双核调试，运行以下命令并保持窗口打开。
+
+```powershell
+& $ocd -f .\wch-sdi.cfg -c "adapter serial $probeId" -c 'bindto 127.0.0.1; tcl port disabled; telnet port disabled; init'
+```
+
+| 目标 | 在对应的 RISC-V GDB 会话中执行 |
+| --- | --- |
+| 核 0 | `target extended-remote 127.0.0.1:3333` |
+| 核 1 | `target extended-remote 127.0.0.1:3334` |
+
+此配置支持读 ID 和双核调试，暂不包含 CH32H417 的 Flash 烧录驱动。
+
+## 结束或切换调试
+
+先在 GDB 中执行 `detach`，再回到 OpenOCD 窗口按 `Ctrl+C`。切换接口时，重新核对信号线和 RST 路由，再启动对应的配置。
