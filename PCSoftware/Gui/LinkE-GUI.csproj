@@ -12,8 +12,12 @@
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <Import Project="../Wireless/WindowsBle.props"/>
   <ItemGroup>
+    <Reference Include="System.Web.Extensions"/>
+    <Reference Include="System.Web"/>
+    <Compile Include="../Wireless/*.cs" Link="Wireless/%(Filename)%(Extension)" />
     <Compile Include="../tests/GuiSmoke.cs" Condition="'$(GuiSmoke)'=='true'" Link="GuiSmoke.cs" />
-    <Compile Include="../src/LinkApi.cs;../src/LinkIap.cs;../src/ChipDetector.cs;../src/Firmware.cs" Link="Backend/%(Filename)%(Extension)" />
+    <Compile Include="../src/LinkApi.cs;../src/ProbeLog.cs;../src/LinkIap.cs;../src/ChipDetector.cs;../src/Firmware.cs" Link="Backend/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

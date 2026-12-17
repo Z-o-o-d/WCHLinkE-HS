@@ -1,8 +1,16 @@
 param(
     [string]$Exam = "$PSScriptRoot\vendor\CH32V307\EXAM",
-    [string]$Gcc = 'C:\MounRiver\MounRiver_Studio3\resources\app\resources\win32\components\WCH\Toolchain\RISC-V Embedded GCC12\bin\riscv-wch-elf-'
+    [string]$Gcc = 'C:\MounRiver\MounRiver_Studio3\resources\app\resources\win32\components\WCH\Toolchain\RISC-V Embedded GCC12\bin\riscv-wch-elf-',
+    [ValidateSet('LinkE','LinkW')][string]$Board = 'LinkE',
+    [string]$FactoryDir, [switch]$AppOnly,
+    [string]$LinkWSdk = "$PSScriptRoot/vendor/CH32V208"
 )
 $ErrorActionPreference='Stop'
+if ($FactoryDir) {$FactoryDir=(Resolve-Path -LiteralPath $FactoryDir).Path}
+if ($Board -eq 'LinkW') {
+    & "$PSScriptRoot/linkw/build.ps1" -Sdk $LinkWSdk -Gcc $Gcc -FactoryDir $FactoryDir -AppOnly:$AppOnly
+    return
+}
 Push-Location (Join-Path $PSScriptRoot 'src')
 $lock=$null
 try {
@@ -36,6 +44,12 @@ try {
     if (![Text.Encoding]::ASCII.GetString($bin).Contains("LinkE-HS $label | Docs: ")) {throw 'Missing USB firmware version'}
     Copy-Item ../../Openocd/linke.cfg,../../Openocd/swd.cfg,../../Openocd/wch-sdi.cfg,../../Openocd/arm-id.cfg,../../Openocd/wch-id.cfg ../../dist
     [IO.File]::WriteAllText("$build/VERSION.next", "$version`n", [Text.Encoding]::ASCII)
+    if (!$AppOnly) {
+        $argsHex=@()
+        if ($FactoryDir) {$argsHex=@('--factory',$FactoryDir)}
+        & python "$PSScriptRoot/isp_hex.py" LinkE ../build/firmware/app.bin ../../dist @argsHex
+        if ($LASTEXITCODE) {throw 'LinkE WCHISPStudio HEX generation failed'}
+    }
     Copy-Item ../build/firmware/app.bin ../../dist/LinkE-HS.bin
     [IO.File]::Replace("$build/VERSION.next",$counter,"$build/VERSION.previous")
     Get-FileHash ../../dist/LinkE-HS.bin | Format-List

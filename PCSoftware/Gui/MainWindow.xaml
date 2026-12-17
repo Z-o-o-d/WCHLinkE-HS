@@ -38,6 +38,8 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
           <Button Click="Theme" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="切换明暗主题"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" HorizontalAlignment="Center" Text="&#xE708;" FontSize="16"/></Button>
+          <Button Margin="10,0,0,0" x:Name="MonitorButton" Click="OpenMonitor" Style="{StaticResource SubtleButtonStyle}" ToolTip="打开 LinkE-Monitor，查看所有下载器的 USB、蓝牙和 TCP 状态"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Text="&#xE7F4;" FontSize="16"/><TextBlock Margin="7,0,0,0" Text="设备监视"/></StackPanel></Button>
+          <Button Margin="10,0,0,0" x:Name="ProbeLogButton" Click="OpenProbeLog" Style="{StaticResource SubtleButtonStyle}" ToolTip="通过独立 USB HID 查看所选下载器日志"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Text="&#xE756;" FontSize="16"/><TextBlock Margin="7,0,0,0" Text="下载器日志"/></StackPanel></Button>
           <Button Margin="10,0,0,0" Click="Help" Style="{StaticResource SubtleButtonStyle}"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" HorizontalAlignment="Center" Text="&#xE82D;" FontSize="16"/><TextBlock Margin="7,0,0,0" Text="使用说明"/></StackPanel></Button>
         </StackPanel>
       </Grid>
@@ -62,15 +64,60 @@
             </Canvas></Viewbox>
             <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
-                <local:WheelComboBox x:Name="Device" Foreground="White" FontFamily="Consolas" FontSize="20" FontWeight="SemiBold" Width="182" BorderThickness="0" Background="Transparent" SelectionChanged="DeviceChanged"/>
+                <local:WheelComboBox x:Name="Device" Foreground="White" FontFamily="Consolas" FontSize="20" FontWeight="SemiBold" Width="180" BorderThickness="0" Background="Transparent" SelectionChanged="DeviceChanged"
+                    TextSearch.TextPath="Label" AutomationProperties.Name="选择下载器">
+                  <local:WheelComboBox.ItemContainerStyle>
+                    <Style TargetType="ComboBoxItem">
+                      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+                      <Setter Property="Template">
+                        <Setter.Value>
+                          <ControlTemplate TargetType="ComboBoxItem">
+                            <StackPanel MinWidth="235">
+                              <Path x:Name="Divider" Visibility="Collapsed" Margin="8,6" Stroke="{DynamicResource MinorText}"
+                                    Opacity=".6" StrokeThickness="1" StrokeDashArray="5,4" Data="M0,0 L100,0" Stretch="Fill" Height="1" IsHitTestVisible="False"/>
+                              <Border x:Name="Row" Padding="11,7" CornerRadius="4" Background="Transparent">
+                                <DockPanel>
+                                  <TextBlock Text="{Binding Detail}" DockPanel.Dock="Right" Margin="18,0,0,0" FontFamily="Segoe UI, Microsoft YaHei UI"
+                                             VerticalAlignment="Center" FontSize="13" FontWeight="Normal"/>
+                                  <TextBlock Text="{Binding Label}" FontSize="17" VerticalAlignment="Center"/>
+                                </DockPanel>
+                              </Border>
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                              <DataTrigger Binding="{Binding History}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource HistoryText}"/>
+                                <Setter TargetName="Row" Property="TextElement.FontWeight" Value="Normal"/>
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding Divider}" Value="True">
+                                <Setter TargetName="Divider" Property="Visibility" Value="Visible"/>
+                              </DataTrigger>
+                              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#344090ED"/></Trigger>
+                              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="#54579EF9"/></Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Setter.Value>
+                      </Setter>
+                    </Style>
+                  </local:WheelComboBox.ItemContainerStyle>
+                </local:WheelComboBox>
                 <Border Margin="13,0,0,0" Background="#26BDE3FF" CornerRadius="5" Padding="9,4" VerticalAlignment="Center"><TextBlock x:Name="HeaderVersion" FontFamily="Consolas" Foreground="#E0F3FF" FontSize="15"/></Border>
                 <TextBlock Margin="13,0,0,0" x:Name="DeviceState" Text="正在扫描" VerticalAlignment="Center" Foreground="#69EBC2"/>
                 <Button Margin="13,0,0,0" x:Name="Refresh" Foreground="White" ToolTipService.ToolTip="刷新探针列表" Style="{StaticResource SubtleButtonStyle}" Click="RefreshDevices"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" HorizontalAlignment="Center" Text="&#xE72C;" FontSize="16"/></Button>
+                <Button x:Name="RecentButton" Margin="6,0,0,0" Click="OpenRecent" Foreground="#DEEEFF" Style="{StaticResource SubtleButtonStyle}" ToolTip="删除所选历史或清空历史，不影响 Windows 配对">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="15"/>
+                    <TextBlock Text="管理历史" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/></StackPanel>
+                </Button>
               </StackPanel>
               <StackPanel Margin="12,6,0,0" Orientation="Horizontal">
                 <TextBlock x:Name="Meta" FontSize="14" VerticalAlignment="Center" Foreground="#DAECFF"/>
                 <Border Margin="14,0,0,0" x:Name="SpeedBadge" Visibility="Collapsed" CornerRadius="14" Padding="12,3" BorderThickness="1">
                   <TextBlock x:Name="SpeedLabel" FontSize="12" FontWeight="Bold"/>
+                </Border>
+                <Border Margin="8,0,0,0" x:Name="BleBadge" Visibility="Collapsed" CornerRadius="14" Padding="10,3" BorderThickness="1">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE702;" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{Binding Foreground, ElementName=BleLabel}"/>
+                    <TextBlock x:Name="BleLabel" FontSize="12" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                  </StackPanel>
                 </Border>
               </StackPanel>
             </StackPanel>
@@ -116,7 +163,10 @@
             <Grid Height="33"><TextBlock Text="目标 MCU" Style="{StaticResource Heading}"/><Button Style="{StaticResource LinkStyle}" Content="ID 对照表" HorizontalAlignment="Right" Click="Lookup"/></Grid>
             <Grid Margin="0,13,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <local:WheelComboBox x:Name="Bus" HorizontalAlignment="Stretch" SelectionChanged="BusChanged"/>
-              <Button Grid.Column="1" Margin="10,0,0,0" x:Name="Read" Content="读取 ID 并推测" Style="{StaticResource AccentButtonStyle}" Click="Detect"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Margin="7,0,0,0" x:Name="Read" Padding="9,4" Content="读取 ID 并推测" Style="{StaticResource AccentButtonStyle}" Click="Detect" ToolTip="通过 USB 读取目标 ID 并推测型号"/>
+                <Button Margin="6,0,0,0" x:Name="ReadBle" Padding="9,4" Content="蓝牙读取" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" Click="Detect" ToolTip="通过本机 TCP 和蓝牙读取目标 ID"/>
+              </StackPanel>
             </Grid>
             <Border Margin="0,13,0,0" Padding="12,12" Background="#141373E5" CornerRadius="6">
               <StackPanel>
@@ -132,7 +182,17 @@
             <Grid Height="33">
               <TextBlock Text="探针维护" Style="{StaticResource Heading}"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="StockMenu" Click="StockClick" Content="恢复原厂  ⌄" Padding="9,4">
+                <Button x:Name="ManageTab" Content="下载器管理" Click="MaintenanceTab" Padding="10,3" MinHeight="28" FontSize="13" Style="{StaticResource AccentButtonStyle}"/>
+                <Button x:Name="IspTab" Content="USB ISP" Click="MaintenanceTab" Padding="9,3" MinHeight="28" FontSize="13" Margin="4,0,0,0" Style="{StaticResource SubtleButtonStyle}"/>
+                <Button x:Name="BleTab" Click="MaintenanceTab" Padding="10,3" MinHeight="28" FontSize="13" Margin="4,0,0,0" Style="{StaticResource SubtleButtonStyle}">
+                  <StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE702;" VerticalAlignment="Center" Margin="0,0,4,0"/><TextBlock Text="蓝牙"/></StackPanel>
+                </Button>
+              </StackPanel>
+            </Grid>
+            <StackPanel x:Name="ManagePane">
+            <Grid Margin="0,8,0,0" Height="32">
+                <TextBlock x:Name="FirmwareName" Text="LinkE-HS  ·  SWD / JTAG / SDI" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"/>
+                <Button x:Name="StockMenu" HorizontalAlignment="Right" Click="StockClick" Content="恢复原厂  ⌄" Padding="9,4">
                   <Button.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="原厂高速 JTAG 固件" Tag="JTAG" Click="QuickFlash"/>
@@ -140,9 +200,7 @@
                     </ContextMenu>
                   </Button.ContextMenu>
                 </Button>
-              </StackPanel>
             </Grid>
-            <Border Margin="0,7,0,0" Background="#10818FAA" CornerRadius="5" Padding="11,6"><TextBlock x:Name="FirmwareName" Text="LinkE-HS   ·   SWD / JTAG / SDI"/></Border>
             <Grid Margin="0,7,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
               <TextBlock Text="当前版本" Style="{StaticResource Minor}"/><TextBlock Grid.Column="1" VerticalAlignment="Center" x:Name="VersionNow" FontFamily="Consolas"/>
               <TextBlock Grid.Row="1" Text="待写版本" Style="{StaticResource Minor}"/><TextBlock Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" x:Name="VersionNext" FontFamily="Consolas" Foreground="{DynamicResource Accent}"/>
@@ -151,6 +209,59 @@
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="EnterButton" Content="进入 IAP" Click="Iap"/><Button Margin="7,0,0,0" x:Name="WriteButton" Content="写入探针固件" Click="UpdateProbe"/></StackPanel>
             </Grid>
             <TextBlock Margin="0,7,0,0" x:Name="UpgradeTip" Text="确认写入后自动进入 IAP，仅更新探针。" Style="{StaticResource Minor}"/>
+            </StackPanel>
+            <StackPanel x:Name="IspPane" Visibility="Collapsed">
+              <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition Height="24"/><RowDefinition Height="24"/></Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource Minor}" Text="芯片"/>
+                <TextBlock x:Name="IspChip" Grid.Column="1" Text="等待 BOOT 设备" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                <TextBlock Style="{StaticResource Minor}" Grid.Row="1" Text="UID"/>
+                <TextBlock x:Name="IspUid" Grid.Row="1" Grid.Column="1" Text="—" FontFamily="Consolas" VerticalAlignment="Center"/>
+                <Button x:Name="IspGuideButton" Grid.Column="1" Grid.Row="1" HorizontalAlignment="Right" Padding="6,1" FontSize="13"
+                        Style="{StaticResource LinkStyle}" Content="LinkW 烧录指引  ›" Click="ShowIspGuide" ToolTip="查看解除保护、重插和首次启动步骤"/>
+                <TextBlock Style="{StaticResource Minor}" Grid.Row="2" Text="固件"/>
+                <TextBlock x:Name="IspFile" Grid.Row="2" Grid.Column="1" Text="原厂引导 + 应用" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Accent}"/>
+              </Grid>
+              <Grid Margin="0,7,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1.3*"/></Grid.ColumnDefinitions>
+                <Button x:Name="IspReadButton" Click="IspAction" Content="只读识别" Padding="4" FontSize="13"/>
+                <Button x:Name="IspLaunch" Grid.Column="1" Click="LaunchIsp" Content="原厂工具" Padding="4" Margin="6,0" FontSize="13" ToolTip="打开随包的 WCHISPStudio"/>
+                <Button x:Name="IspWriteButton" Grid.Column="2" Click="IspAction" Content="一键烧录" Style="{StaticResource AccentButtonStyle}" Padding="4" FontSize="13" ToolTip="自动识别芯片和完整 HEX。遇到读保护时显示后续步骤。"/>
+              </Grid>
+              <TextBlock x:Name="IspTip" Margin="0,8,0,0" MaxHeight="42" Style="{StaticResource Minor}" TextTrimming="CharacterEllipsis" Text="按住 BOOT 插入后松开，点「一键烧录」。仅在提示读保护时按指引处理。成功后保持连接。"/>
+            </StackPanel>
+            <StackPanel x:Name="BlePane" Visibility="Collapsed">
+              <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <local:WheelComboBox x:Name="BleDevice" FontFamily="Consolas" SelectionChanged="BleDeviceChanged" HorizontalAlignment="Stretch" AutomationProperties.Name="蓝牙下载器"/>
+                <Button x:Name="PairButton" Grid.Column="1" Margin="6,0,0,0" Padding="7,4" Content="USB 配对" Click="PairClick" ToolTip="请用 USB 数据线连接这只 LinkW，并核对设备 ID"/>
+                <Button x:Name="ForgetButton" Grid.Column="2" Margin="6,0,0,0" Padding="10,4" Content="遗忘" Click="ForgetClick" ToolTip="移除这只 LinkW 的 Windows 蓝牙配对和本机绑定，保留历史和端口"/>
+              </Grid>
+              <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="WirelessStatus" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="BleAddress" Grid.Column="1" HorizontalAlignment="Right" Margin="4,0" FontFamily="Consolas" Style="{StaticResource Minor}"/>
+                <Button x:Name="ConnectButton" Grid.Column="2" Margin="8,0,0,0" Padding="6,4" Content="连接" Click="ConnectClick" Style="{StaticResource AccentButtonStyle}"/>
+              </Grid>
+              <Grid Margin="0,8,0,0">
+                <StackPanel Orientation="Horizontal" ToolTip="选中未配对的 USB LinkW 后，自动提示核对设备并确认配对。">
+                  <local:ToggleSwitch x:Name="AutoPair" MinWidth="0" AutomationProperties.Name="自动配对" Click="WirelessOptionsChanged"/>
+                  <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" FontSize="13" Text="自动配对"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" ToolTip="蓝牙连接成功后自动启动每只 LinkW 的本机 TCP 服务。关闭此选项不会中断已启动的服务。">
+                  <local:ToggleSwitch x:Name="AutoServe" MinWidth="0" AutomationProperties.Name="自动启动 TCP 服务" Click="WirelessOptionsChanged"/>
+                  <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" FontSize="13" Text="自动启动 TCP 服务"/>
+                </StackPanel>
+              </Grid>
+              <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
+                <TextBlock Text="TCP  127.0.0.1 :" VerticalAlignment="Center" FontSize="13"/>
+                <TextBox x:Name="TcpPort" Grid.Column="1" Text="4441" MaxLength="5" AutomationProperties.Name="本机 TCP 端口" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="6,0,8,0" Background="{DynamicResource Field}" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}" BorderBrush="{DynamicResource Stroke}"/>
+                <Button Grid.Column="2" x:Name="TcpButton" Content="启动服务" Margin="8,0,0,0" Padding="6,4" Click="TcpClick"/>
+              </Grid>
+              <TextBlock x:Name="TcpInfo" Margin="0,6,0,0" MaxHeight="20" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Style="{StaticResource Minor}"/>
+            </StackPanel>
           </StackPanel>
         </Border>
       </Grid>

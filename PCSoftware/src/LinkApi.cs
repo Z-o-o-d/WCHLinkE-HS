@@ -42,9 +42,11 @@ namespace LinkE {
             return (HighSpeed?"USB HS":"USB FS")+" | "+Current+" | PC8="+(PinHigh?"1":"0")+" | Boot: "+Defaults;
         }
     }
-    public sealed class Probe {
+    public sealed partial class Probe {
         [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
         [DllImport("hid.dll")] static extern bool HidD_GetSerialNumberString(SafeFileHandle h, [Out] byte[] b, int n);
+        [DllImport("hid.dll")] static extern bool HidD_GetProductString(SafeFileHandle h, [Out] byte[] b, int n);
+        public ulong LinkWAddress {get; private set;}
         [DllImport("hid.dll")] static extern bool HidD_GetManufacturerString(SafeFileHandle h, [Out] byte[] b, int n);
         [DllImport("hid.dll")] static extern bool HidD_GetFeature(SafeFileHandle h, [In,Out] byte[] b,int n);
         [DllImport("hid.dll")] static extern bool HidD_SetFeature(SafeFileHandle h,byte[] b,int n);
@@ -95,6 +97,11 @@ namespace LinkE {
                     byte[] b=new byte[128];
                     if(!HidD_GetSerialNumberString(h,b,b.Length)) continue;
                     p.Serial=Encoding.Unicode.GetString(b).TrimEnd('\0');
+                    byte[] product=new byte[256];
+                    if(HidD_GetProductString(h,product,product.Length)){
+                        var match=System.Text.RegularExpressions.Regex.Match(Encoding.Unicode.GetString(product).TrimEnd('\0'),@"^LinkW-BLE ([0-9A-F]{12})$");
+                        if(match.Success)p.LinkWAddress=Convert.ToUInt64(match.Groups[1].Value,16);
+                    }
                     byte[] maker=new byte[256];
                     if(HidD_GetManufacturerString(h,maker,maker.Length))
                         p.FirmwareVersion=Firmware.ParseVersion(Encoding.Unicode.GetString(maker));
@@ -129,7 +136,23 @@ namespace LinkE {
                 if(!HidD_SetFeature(h,frame,frame.Length)) throw new IOException("蓝灯定位命令发送失败。");
             }
         }
+        // A single pairing window, closed by the firmware on success, USB loss or timeout.
+        public bool TrySetLinkWPairing(bool enable) {
+            if(LinkWAddress==0)throw new IOException("仅支持有线 LinkW-BLE。");
+            const byte cmd=0x50;
+            byte value=(byte)(enable?30:0);
+            byte[] frame={0,76,69,72,83,2,value,cmd,(byte)(90^cmd^value)};
+            using(var h=Open()) return HidD_SetFeature(h,frame,frame.Length);
+        }
         public void EnterIap() {
+            if(LinkWAddress!=0)throw new IOException("不能向 LinkW 写入 LinkE 固件。");
+            EnterFactoryIap();
+        }
+        public void EnterLinkWIap() {
+            if(LinkWAddress==0)throw new IOException("仅支持有线 LinkW-BLE。");
+            EnterFactoryIap();
+        }
+        void EnterFactoryIap() {
             if(Firmware.Count(0x4348,0x55e0)!=0) throw new IOException("请先断开其他 IAP 设备。");
             using(var h=Open()) {
                 Read(h);

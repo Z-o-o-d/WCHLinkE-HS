@@ -3,7 +3,11 @@
 // WCH SWIO, 120 MHz HCLK. Send MSB first and encode bits as low pulse
 // widths. During turnaround charge the line briefly, then select input
 // with a pull-up to let the target extend a zero pulse.
-enum { TICKS = 20 };
+#ifdef LINKW
+enum { TICKS = 16, IO_POS = 12 };
+#else
+enum { TICKS = 20, IO_POS = 20 };
+#endif
 
 static inline void wait_ticks(unsigned count)
 {
@@ -27,7 +31,7 @@ bool sdi_frame(uint8_t reg, bool write, uint32_t *data)
 {
     if (two_wire) return rvswd_frame(reg,write,data);
     uint32_t output = GPIOA->CFGHR;
-    uint32_t input = (output & ~(15u << 20)) | (8u << 20);
+    uint32_t input = (output & ~(15u << IO_POS)) | (8u << IO_POS);
     pulse_out(9, 0x100 | (reg << 1) | write);
     if (write) {
         pulse_out(32, *data);

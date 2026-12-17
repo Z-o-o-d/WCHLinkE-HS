@@ -1,0 +1,1 @@
+[WCH CH32V20x EVT](https://github.com/openwch/ch32v20x/tree/b375bbbc7dfe8642d6fb7c17e6d3207ee1c3c9c1/EVT/EXAM) files needed by LinkW on the WCH CH32V208. Retain the WCH notices and use only on WCH chips. The prebuilt WCH BLE stack is checked by SHA-256 during the build.

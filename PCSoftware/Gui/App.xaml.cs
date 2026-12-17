@@ -51,6 +51,7 @@ namespace LinkEGui
             Brush("CardFill","#FFFFFF","#2B2D31");
             Brush("Stroke","#DCE3EC","#43474F");
             Brush("Text","#172334","#F3F5F8");
+            Brush("HistoryText","#73767D","#A0A4AA");
             Brush("MinorText","#506079","#C6CBD4");
             Brush("Field","#F6F8FC","#383B42");
             Brush("Accent","#006AC5","#78C5FF");

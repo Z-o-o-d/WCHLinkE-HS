@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <PlatformTarget>x86</PlatformTarget>
+    <AssemblyName>linkectl</AssemblyName>
+    <LangVersion>12</LangVersion>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <Import Project="WindowsBle.props"/>
+  <ItemGroup>
+    <Reference Include="System.Web.Extensions"/>
+    <Compile Include="../Gui/IspPackage.cs" Link="IspPackage.cs"/>
+    <Compile Condition="'$(WirelessTest)'!='true'" Include="../src/CliManagement.cs" Link="CliManagement.cs"/>
+    <Compile Include="../tests/WirelessTests.cs" Condition="'$(WirelessTest)'=='true'" Link="WirelessTests.cs"/>
+    <Compile Condition="'$(WirelessTest)'!='true'" Include="../src/Program.cs" Link="Program.cs"/>
+    <Reference Include="LinkE"><HintPath Condition="'$(LinkApi)'!=''">$(LinkApi)</HintPath><HintPath Condition="'$(LinkApi)'==''">../../dist/LinkE.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

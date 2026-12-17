@@ -63,6 +63,17 @@ public sealed partial class MainWindow : Window
         Loaded+=OnLoaded;
     }
 
+    void OpenMonitor(object sender,RoutedEventArgs args)
+    {
+        try{
+            string dir=AppDomain.CurrentDomain.BaseDirectory;
+            string exe=Path.Combine(dir,"LinkE-Monitor.exe");
+            if(!File.Exists(exe))throw new FileNotFoundException("请将 LinkE-Monitor.exe 放到 LinkE-GUI.exe 同一目录。");
+            using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){
+                WorkingDirectory=dir,UseShellExecute=false
+            });
+        }catch(Exception ex){Write("无法打开设备监视 · "+ex.Message,Level.Error);}
+    }
     void Theme(object sender,RoutedEventArgs args)
     {
         App.SetTheme(!Dark);
@@ -73,23 +84,28 @@ public sealed partial class MainWindow : Window
     async void OnLoaded(object s,RoutedEventArgs e)
     {
         Loaded-=OnLoaded;
+        PrepareChecks();
         busy=false;working=false;
         await Run(()=>Scan());
-        if(!closed)heartbeat.Start();
+        if(!closed){heartbeat.Start();StartWireless();}
         RunGuiChecks();
     }
 
+    partial void PrepareChecks();
     partial void RunGuiChecks();
     void LockUi(bool locked)
     {
         working=locked;
         bool attached=InControl;
-        Device.IsEnabled=!locked && (devices.Count>0||iapCount==1);
-        Refresh.IsEnabled=!locked;
+        Device.IsEnabled=!locked && Device.Items.Count>0;
+        Refresh.IsEnabled=RecentButton.IsEnabled=!locked;
         Signals.IsHitTestVisible=PinCard.IsEnabled=attached;
         Signals.Opacity=PinCard.Opacity=attached?1:.5;
+        ProbeLogButton.IsEnabled=attached;
         EnterButton.IsEnabled=attached && iapCount==0;
-        StockMenu.IsEnabled=WriteButton.IsEnabled=!locked && (attached||iapSelected);
+        bool canUpdate=!locked && ((attached && iapCount==0)||iapSelected);
+        StockMenu.IsEnabled=canUpdate && !ManagingLinkW;
+        WriteButton.IsEnabled=canUpdate && (!ManagingLinkW||linkWReady);
         Locate.IsEnabled=Pattern.IsEnabled=attached && report!.SupportsLocator;
         Read.IsEnabled=attached && !state[0].DebugZ;
         Pulse.IsEnabled=attached && !state[0].Floating;
@@ -101,6 +117,7 @@ public sealed partial class MainWindow : Window
             for(int r=0;r<2;r++)settings[r,i].IsEnabled=canUse;
         }
         foreach(var b in actionButtons)b.IsEnabled=attached;
+        RefreshWireless();SetIspReady();
     }
     readonly List<Button> actionButtons=new();
     async Task Run(Func<Task> operation)

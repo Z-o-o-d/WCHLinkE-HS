@@ -43,12 +43,12 @@ jobs:
         run: |
           $gcc = "$env:RUNNER_TEMP/xpack-riscv-none-elf-gcc-13.2.0-2/bin/riscv-none-elf-"
           # USB descriptor, GUI and artifact use the same version.
-          ./WCHLink-Mul/build.ps1 -Gcc $gcc
+          ./WCHLink-Mul/build.ps1 -Gcc $gcc -AppOnly
           ./PCSoftware/build-host.ps1
           ./PCSoftware/check.ps1
           if ((Get-Content WCHLink-Mul/VERSION -Raw).Trim() -ne $env:PROBE_VERSION) {throw 'Version mismatch'}
           New-Item -ItemType Directory -Path out | Out-Null
-          Copy-Item dist/LinkE-HS.bin,dist/LinkE-GUI.exe,dist/linkectl.exe,dist/LinkE.dll,dist/chip-id.csv,dist/*.cfg,WCHLink-Mul/VERSION,README.md out
+          Copy-Item dist/LinkE-HS.bin,dist/LinkE-GUI.exe,dist/LinkE-Monitor.exe,dist/linkectl.exe,dist/LinkE.dll,dist/chip-id.csv,dist/*.cfg,WCHLink-Mul/VERSION,README.md out
           Get-ChildItem out -File | Get-FileHash | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content out/SHA256SUMS -Encoding ascii
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -133,6 +133,6 @@ jobs:
             gh release view $tag --json url
             if ($LASTEXITCODE) {throw 'Tag already exists without a release'}
           } else {
-            $notes = "Windows 用户请下载 LinkE-HS-Windows.zip，包含C# WPF 上位机 LinkE-GUI.exe、探针固件和 OpenOCD。上位机使用 Windows 的 .NET Framework 4.7.2 或更高版本。仅升级探针可下载 LinkE-HS.bin。首次使用请先阅读 README 的供电说明。"
+            $notes = "Windows 用户请下载 LinkE-HS-Windows.zip，包含C# WPF 上位机 LinkE-GUI.exe、批量监视器 LinkE-Monitor.exe、探针固件和 OpenOCD。上位机使用 Windows 的 .NET Framework 4.7.2 或更高版本。仅升级探针可下载 LinkE-HS.bin。首次使用请先阅读 README 的供电说明。"
             gh release create $tag @files --target $env:GITHUB_SHA --title "LinkE-HS $tag" --notes $notes
           }

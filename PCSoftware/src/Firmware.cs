@@ -7,6 +7,8 @@ using System.Threading;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("linkectl")]
+
 namespace LinkE {
     public static class Firmware {
         static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
@@ -16,6 +18,8 @@ namespace LinkE {
         const string Bin = "FIRMWARE_USB_JTAG_CH32V305.bin";
 
         internal static string ParseVersion(string text) {
+            if(text.StartsWith("LinkW-BLE ",StringComparison.Ordinal))
+                return System.Text.RegularExpressions.Regex.Match(text,@"^LinkW-BLE (local\d{14}|v\d+\.\d+\.\d+)").Groups[1].Value.TrimStart('v');
             var match=System.Text.RegularExpressions.Regex.Match(text,@"LinkE-HS (v[0-9]+\.[0-9]+\.[0-9]+|local[0-9]{14}) \| Docs: ");
             return match.Success ? match.Groups[1].Value.TrimStart('v') : null;
         }
@@ -40,11 +44,28 @@ namespace LinkE {
         }
         internal static byte[] ReadApp(string kind) {
             byte[] data=File.ReadAllBytes(Image(kind));
+            if(Encoding.ASCII.GetString(data).Contains("LinkW-BLE")) throw new InvalidDataException("拒绝把 LinkW 固件写入 LinkE。");
             if(data.Length<128 || data.Length>112*1024 || ((data.Length+3839)/3840)*3840>112*1024 ||
                data[0]!=0x6f || BitConverter.ToUInt32(data,56)!=0x2000 ||
                BitConverter.ToUInt32(data,80)!=0x12345678 || BitConverter.ToUInt32(data,84)!=0x39373533)
                 throw new InvalidDataException("需要从 0x2000 启动的 WCH-LinkE 应用，已拒绝整包或无效镜像。");
             return data;
+        }
+        // Keep LinkW separate from the LinkE CLI and the CH32V305 stock tool.
+        internal static byte[] ReadLinkW(out string version) {
+            string dir=Path.Combine(Root,"LinkW");
+            version=File.ReadAllText(Path.Combine(dir,"VERSION")).Trim();
+            byte[] app=File.ReadAllBytes(Path.Combine(dir,"LinkW-BLE.bin"));
+            string sum=File.ReadAllText(Path.Combine(dir,"SHA256SUMS")).Trim();
+            if(!System.Text.RegularExpressions.Regex.IsMatch(version,@"^local\d{14}$") ||
+               !string.Equals(sum, Hash(app)+"  LinkW-BLE.bin",StringComparison.OrdinalIgnoreCase) ||
+               app.Length<1028 || app.Length>112*1024 || ((app.Length+3839)/3840)*3840>112*1024 ||
+               app[0]!=0x6f || BitConverter.ToUInt32(app,56)!=0x2000 ||
+               BitConverter.ToUInt32(app,80)!=0x12345678 || BitConverter.ToUInt32(app,84)!=0x39373533 ||
+               BitConverter.ToUInt32(app,1024)!=0x2000 ||
+               !Encoding.ASCII.GetString(app,0,256).Contains("LinkW-BLE "+version+"\0"))
+                throw new InvalidDataException("LinkW 应用、版本或 SHA256 校验不一致。");
+            return app;
         }
         public static string Stage(string kind) {
             byte[] data=ReadApp(kind);

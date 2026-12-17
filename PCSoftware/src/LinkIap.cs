@@ -48,7 +48,7 @@ namespace LinkE {
         static void OpenDevice(Action<int> action) {
             if(Process.GetProcessesByName("WCHLinkEJtagUpdTool").Length!=0)
                 throw new IOException("请先关闭原厂升级工具。");
-            if(Firmware.Count(0x4348,0x55e0)!=1) throw new IOException("仅允许一只 LinkE 进入 IAP。");
+            if(Firmware.Count(0x4348,0x55e0)!=1) throw new IOException("仅允许一只下载器进入 IAP。");
             for(int i=0;i<16;i++) {
                 if(CH375OpenDevice(i)==new IntPtr(-1)) continue;
                 try {
@@ -67,7 +67,13 @@ namespace LinkE {
         public static void Identify() { WithDevice(i=>Console.WriteLine("4348:55E0 IAP EP2 ACK 00 00 index "+i)); }
         public static void Update(string kind,Action<string> report) { Update(kind,report,null); }
         public static void Update(string kind,Action<string> report,string expectedHash) {
-            byte[] data=Firmware.ReadApp(kind);
+            WriteVerified(Firmware.ReadApp(kind),report,expectedHash);
+        }
+        internal static void UpdateLinkW(Action<string> report,string expectedHash) {
+            string version;
+            WriteVerified(Firmware.ReadLinkW(out version),report,expectedHash);
+        }
+        static void WriteVerified(byte[] data,Action<string> report,string expectedHash) {
             string hash=Firmware.Hash(data);
             if(expectedHash!=null && hash!=expectedHash) throw new InvalidDataException("确认后固件发生变化，请重新选择。");
             report("SHA256 "+hash);

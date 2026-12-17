@@ -1,7 +1,11 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#ifdef LINKW
+#define PRODUCT "LinkW-BLE CMSIS-DAP"
+#else
 #define PRODUCT "LinkE-HS CMSIS-DAP"
+#endif
 #define VENDOR "LinkE-HS"
 #include "firmware_version.h"
 extern char serial[11];

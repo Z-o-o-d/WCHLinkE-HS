@@ -60,6 +60,12 @@ class DetectorTests {
         results.Clear();
         ChipDetector.Decode("ARM-SWD","0x10000100: 00052840",results.Add);
         Check(results[1].Contains("nRF52840"));
+        string[] buses=ChipDetector.MapInterfaces("JTAG, ARM-SWD",2);
+        Check(buses.Length==2 && buses[0]=="JTAG" && buses[1]=="ARM-SWD");
+        Check(ChipDetector.MapInterfaces("swd",2)[1]=="ARM-SWD");
+        bool badPair=false;
+        try { ChipDetector.MapInterfaces("JTAG,ARM-SWD",3); } catch(ArgumentException) {badPair=true;}
+        Check(badPair);
         int rules=0;
         foreach(var row in ChipDetector.Rows()) {
             Check(ChipDetector.Lookup(row[0],row[1]).Contains(row[3]));

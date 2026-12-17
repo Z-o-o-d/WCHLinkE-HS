@@ -1,5 +1,6 @@
 #include "DAP_config.h"
 #include "DAP.h"
+#include "probe_log.h"
 
 void dap_reset(void)
 {
@@ -102,6 +103,7 @@ unsigned dap(const uint8_t *p, unsigned n, uint8_t *out, unsigned cap)
         set_clock(hz);
     }
     unsigned len = DAP_ProcessCommand(p,out) & 0xffff;
+    if (p[0] == 2 || p[0] == 3) probe_log(LOG_DAP,p[0],out[1]);
     if (p[0] == 0 && p[1] == 0xff) { out[2] = cap; out[3] = cap >> 8; }
     if (p[0] == 0 && p[1] == 0xf0) out[2] &= ~0x10; // no queued commands
     return len;

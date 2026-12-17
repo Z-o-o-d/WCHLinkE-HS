@@ -5,7 +5,7 @@ try {
     $stage=Join-Path $PSScriptRoot ("build/package-"+[guid]::NewGuid().ToString("N"))
     $app=Join-Path $stage 'LinkE-HS'
     New-Item -ItemType Directory -Force "$app/OpenOCD","$app/licenses",dist/packages | Out-Null
-    foreach ($file in 'LinkE-HS.bin','LinkE-GUI.exe','LinkE.dll','linkectl.exe','chip-id.csv',
+    foreach ($file in 'LinkE-HS.bin','LinkE-GUI.exe','LinkE-Monitor.exe','LinkE.dll','linkectl.exe','chip-id.csv',
                       'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
         Copy-Item -LiteralPath "dist/$file" -Destination $app
     }

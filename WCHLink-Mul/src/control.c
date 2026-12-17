@@ -1,7 +1,13 @@
 #include "probe.h"
+#include "probe_log.h"
 #include "cdc.h"
+#ifdef LINKW
+#include "ch32v20x.h"
+#include "ch32v20x_flash.h"
+#else
 #include "ch32v30x.h"
 #include "ch32v30x_flash.h"
+#endif
 #include <string.h>
 
 // Two erase blocks in our own application partition. A torn save leaves
@@ -109,6 +115,30 @@ void report_state(uint8_t *dst, bool hs)
            | ((drive_bits & RST_PU) ? 64 : 0) | ((defaults & RST_PU) ? 128 : 0);
 }
 
+#ifdef LINKW
+extern bool linkw_request_iap(void);
+extern bool linkw_pair_window(uint8_t seconds);
+static bool pending_iap;
+static bool arm_iap(void)
+{
+    __disable_irq();
+    pending_iap=linkw_request_iap();
+    __enable_irq();
+    return pending_iap;
+}
+void finish_control(void)
+{
+    if(!pending_iap)return;
+    delay_us(25000);
+    port_enable(false);
+    cdc_set_high_z(true);
+    rst_mode(RST_FLOAT,false);
+    USBFSD->BASE_CTRL=0;
+    delay_us(50000);
+    NVIC_SystemReset();
+    for(;;){}
+}
+#else
 // LinkE-R0-1v3: same boot selection record used by the two supplied
 // WCH firmwares. Preserve every other byte, including the RV/ARM setting.
 static bool pending_iap;
@@ -141,6 +171,8 @@ void finish_control(void)
     for (;;) {}
 }
 
+#endif
+
 bool control_request(const uint8_t *p)
 {
     if (memcmp(p,"LEHS",4) || p[4] != 2 || p[7] != (0x5a ^ p[5] ^ p[6])) return false;
@@ -153,16 +185,29 @@ bool control_request(const uint8_t *p)
         if (p[6] == 1) bits = (bits & ~Z_MASK) | isolation;
         if (!valid(bits)) return false;
         apply(bits);
+        probe_log(LOG_CONFIG,p[6],bits);
         return true;
     case 2: case 5: case 8: case 10:
         if (p[6] == 10) bits |= RST_PU;
         else if (p[6] != 8) bits = (bits & ~RST_PP) | (defaults & DRIVE_MASK);
         if (p[6] == 2) bits = (bits & ~Z_MASK) | (defaults & Z_MASK);
-        return valid(bits) && save(bits);
-    case 6: return led_locate(p[5]);
+        if(!valid(bits)||!save(bits))return false;
+        probe_log(LOG_CONFIG,p[6],bits);
+        return true;
+    case 6: {
+        static uint8_t previous;
+        if(!led_locate(p[5]))return false;
+        if(previous!=p[5])probe_log(LOG_LOCATOR,p[5],0);
+        previous=p[5];
+        return true;
+    }
+#ifdef LINKW
+    case 0x50: return linkw_pair_window(p[5]);
+#endif
     case 0x49: return p[5] == 0xa5 && arm_iap();
     case 3:
         if (rst_high_z() || !p[5] || p[5] > 50) return false;
+        probe_log(LOG_CONFIG,3,p[5]);
         rst_drive(true);
         delay_us(p[5]*1000);
         rst_drive(false);

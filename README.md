@@ -4,9 +4,11 @@
 
 适用于 **WCH-LinkE-R0-1v3（CH32V305）**。刷入 LinkE-HS 后，同一份固件可使用 JTAG、ARM-SWD 或 WCH-SDI，并可同时查看串口日志。请先对照实物确认板型。
 
+使用 **WCH-LinkW（CH32V208）** 请看 [选择编译板型、蓝牙配对与 OpenOCD 连接](WCHLink-Mul/linkw/README.md)。无线版处于实验阶段，两种板型的固件不能混刷。
+
 ![WCH-LinkE-R0-1v3 正反面，左侧可见 IAP 键，右侧可见 SWCLK、SWDIO、GND 和电源丝印](PCSoftware/docs/linke-board.png)
 
-[首次使用](#首次使用) · [管理界面](#管理界面) · [指示灯](#指示灯) · [接口接线](#接口接线) · [供电与复位](#供电与复位) · [识别芯片](#识别芯片) · [串口](#串口) · [命令行](#命令行) · [恢复原厂](#恢复原厂) · [常见问题](#常见问题)
+[首次使用](#首次使用) · [管理界面](#管理界面) · [下载器日志](#下载器日志) · [指示灯](#指示灯) · [接口接线](#接口接线) · [供电与复位](#供电与复位) · [识别芯片](#识别芯片) · [串口](#串口) · [命令行](#命令行) · [恢复原厂](#恢复原厂) · [常见问题](#常见问题)
 
 > [!WARNING]
 > **第一次插 USB 前，先断开目标板。** 固件默认同时开启 3.3 V 和 5 V，已保存的上电设置可能不同。目标板独立供电时，只接地线和所需信号线。使用探针供电时，只接匹配目标板输入电压的一路，切勿把两路输出短接。
@@ -24,7 +26,7 @@
 1. **启动管理工具。** 完整解压 Windows 整包，运行 `LinkE-HS\LinkE-GUI.exe`。上位机使用 C# WPF，依赖 .NET Framework 4.7.2 或更高版本。请保留同目录的芯片表、固件和 OpenOCD 文件，以使用识别和升级功能。已经能选到 LinkE-HS 时，直接看第 4 步。
 2. **从原厂固件进入 IAP。** 按住探针的 **IAP** 键插入 USB，蓝灯闪烁后松开。点击探针 ID 旁的刷新按钮，选择 **IAP · WCH**。升级需要 WCH CH375 驱动和 32 位 `CH375DLL.dll`。
 3. **写入探针固件。** 确认只有一只 IAP 设备。在 **探针维护** 核对版本，点击 **写入探针固件**。校验完成后等待探针重新枚举。
-4. **核对探针。** 顶栏显示 ID、固件版本、COM 口和 USB 速度。青绿色 **USB HS** 表示高速，橙色 **USB FS** 表示全速。新选中的下载器默认蓝灯双闪。
+4. **核对探针。** 顶栏显示 ID、固件版本、COM 口和 USB 速度。青绿色 **USB HS** 表示高速，橙色 **USB FS** 表示全速。LinkW 的蓝牙连接成功后显示绿色。USB 和蓝牙各自显示连接状态，断开时变灰。新选中的下载器默认蓝灯双闪。
 5. **连接目标板。** 核对电源与高阻设置后，按 JP1 图接线。在 **目标 MCU** 选择接口，点 **读取 ID 并推测**。先看原始 ID，再核对候选型号。
 
 以后升级 LinkE-HS，先退出调试器和串口工具，选中探针并点击 **写入探针固件**。确认后自动进入 IAP，完成写入和校验。需要单独切换到升级模式时，点 **进入 IAP**。升级期间探针会重启，目标板可能短时掉电。
@@ -56,6 +58,20 @@
 点击带数字的标签即可筛选，彩色表示显示，灰色表示隐藏。蓝色 **INFO** 记录操作过程，绿色 **SUCCESS** 表示成功，橙色 **WARNING** 提示注意事项，红色 **ERROR** 显示错误。可以同时选择多个级别。
 
 标签内的数字统计最近 500 条记录中各级别的数量，隐藏后仍会更新。**复制日志** 仅复制筛选结果，**清空** 会清除所有级别的记录。
+
+## 下载器日志
+
+在 USB 设备列表中选中 LinkE 或 LinkW，点击右上角 **下载器日志**。窗口按 ID 跟踪这只探针，支持暂停滚动、复制和清空。需要同时对比两只探针时，切换选择后再打开一个窗口。
+
+- **下载器日志** 来自独立的 USB HID 接口（MI_04）。可查看接口切换、串口波特率、供电和复位事件。LinkW 还会显示蓝牙连接、配对阶段、状态码和断开原因。
+- **操作日志** 记录上位机发出的操作和结果。目标板的打印信息仍在 COM 口，互不占用。
+- 先打开日志，再执行要排查的操作。时间为电脑收到事件的时间。旧版固件没有日志 HID，升级到支持该接口的版本后再连接。
+
+```powershell
+# 在 dist 中运行，替换示例 ID。省略秒数时按 Ctrl+C 结束
+.\linkectl.exe log ABCDEF1234
+.\linkectl.exe log ABCDEF1234 30
+```
 
 ## 指示灯
 
@@ -190,6 +206,75 @@
 路由参数可选 `Manual`、`MCU`、`JTAG`。RST 跟随下载口高阻时不能发复位脉冲。
 
 </details>
+
+## 选择下载器与管理历史
+
+点击顶栏的 **下载器 ID** 展开列表，或悬停后滚动鼠标滚轮。
+
+- **虚线上方**是当前连接的下载器。同一只 LinkW 同时连接 USB 和蓝牙时只出现一次。两条通道都能使用，插拔 USB 不会主动关闭蓝牙或 TCP。
+- **虚线下方**是灰色的离线设备，可以选中查看。已配对的 LinkW 可以在 **探针维护 → 蓝牙** 中重新连接。离线时无法更改输出或写入探针固件。
+- 选中一条记录后点 **管理历史 → 删除所选历史**，也可以 **清空全部历史**。删除操作只影响本机历史，在线设备和 Windows 已配对设备仍会显示。
+
+首次使用会导入 Windows 中可识别的 LinkE、LinkW USB 记录。连接历史保存在 `%LOCALAPPDATA%\LinkE-HS\connections.xml`。再次连接时会更新记录。
+
+## 同时管理多只下载器
+
+在主窗口右上角，点击 **下载器日志** 左边的 **设备监视** 打开 `LinkE-Monitor.exe`，无需切换当前探针。
+
+在同一个 Windows 用户下，**LinkE-GUI.exe**、**LinkE-Monitor.exe** 和 **linkectl.exe** 共用设备历史、端口和自动化选项。三个程序放在同一个 `dist` 目录，保留 `LinkE.dll`。
+
+| 工具 | 用法 |
+| --- | --- |
+| LinkE-GUI | 在顶部选择下载器，在 **探针维护 → 蓝牙** 管理配对、连接和服务 |
+| LinkE-Monitor | 每 2 秒刷新所有设备的 USB、COM、蓝牙、信号强度、TCP 状态、端口、重传次数、3.3 V 和 5 V 开关回读以及版本。开关状态不能代替电压测量。可隐藏离线设备，双击复制 ID |
+| linkectl | `status` 返回 JSON，含设备实时状态、上电设置、PC8、版本、配对、信号和 TCP 服务状态。离线记录仅提供历史信息 |
+
+**用 LinkW 读取目标 ID**　选择接口后点击 **USB 读取** 或 **蓝牙读取**。蓝牙读取需要该探针的 TCP 已监听。两条通道可以同时在线，同一组调试引脚一次只供一个客户端使用。要在拔线时保持蓝牙连接，探针本身必须持续供电。旧固件插着 USB 时会拒绝无线调试，请同步更新 LinkW 应用和上位机。
+
+**遗忘单只下载器**　在 **探针维护 → 蓝牙** 选中设备，点 **遗忘** 并核对 ID 和地址。确认后停止这只设备的服务，取消 Windows 配对并移除本机绑定，保留历史和端口。要重新配对，接入 USB 后点 **USB 配对**。只想暂停连接可点 **断开**。
+
+蓝牙信号来自新版 LinkW。数值越接近 0 dBm 信号越强，横线或 `null` 表示暂无近期读数。仅打开监视器不会发起配对或占用调试会话。
+
+**自动配对**默认关闭。打开后，选中未配对的 USB LinkW 会提示确认。**自动启动 TCP 服务**默认开启。每只 LinkW 按 ID 保留一个本机端口，新设备从 4441 起分配。USB 在线时 TCP 也可监听。历史端口冲突时先停止服务，改端口后再启动。
+
+以下 PowerShell 命令在 `dist` 内运行，将示例 ID 换成自己的。多个 ID 用英文逗号分隔，PowerShell 中请加引号。
+
+```powershell
+.\linkectl.exe status | ConvertFrom-Json | Select-Object -ExpandProperty Devices
+.\linkectl.exe batch read 'ABCDEF1234,ABCDEF5678'
+.\linkectl.exe batch detect 'ABCDEF1234,ABCDEF5678' 'JTAG,ARM-SWD'
+.\linkectl.exe ble status 'ABCDEF1234,ABCDEF5678'
+.\linkectl.exe ble start 'ABCDEF1234,ABCDEF5678'
+.\linkectl.exe ble detect ABCDEF1234 JTAG
+.\linkectl.exe ble stop ABCDEF1234
+.\linkectl.exe port ABCDEF1234 4451
+.\linkectl.exe options auto-pair on
+.\linkectl.exe options auto-serve on
+.\linkectl.exe history
+.\linkectl.exe --help
+```
+
+- 主 GUI 运行时，CLI 会把连接、断开和服务控制交给现有会话。没有主 GUI 时，`ble start` 和 `ble serve` 在终端前台运行，按 Ctrl+C 停止。用 `ble disconnect ID` 可断开指定会话。
+- `batch detect` 的接口顺序和 ID 一一对应。上例用 JTAG 读第一块板、ARM-SWD 读第二块。只传一个接口时全部使用该接口。成功后按下载器 ID 记录接口，主 GUI 切回该探针时自动选中，`status` 和 `history` 的 `LastInterface` 可查询。换板后请确认接线和接口。
+- `batch` 支持多只 USB 下载器并行读取、设置、保存、复位和识别。先核对所有 ID 和接线，烧录仍需单独指定设备。
+- `history delete ID` 删除单条记录并释放其历史端口，`history clear --yes` 清空历史。两者均保留 Windows 配对。
+
+## 使用 USB ISP 写入完整固件
+
+日常升级用 **探针维护 → 下载器管理**，通过原厂 IAP 写入应用 BIN，保留引导程序。需要重建引导和应用时，打开 **探针维护 → USB ISP**。只接一只 BOOT 设备，可先点 **只读识别** 查看芯片、UID 和保护状态。
+
+1. **默认出厂版和官方原装版都先点「一键烧录」。** 核对芯片、UID、文件和版本后确认写入。成功后直接到第 3 步。
+2. **仅在提示读保护时** 按 **LinkW 烧录指引** 操作。需要保留读保护时使用 IAP。解除保护会整片擦除，确认后在 **原厂工具** 中操作。解除成功后按住 BOOT 重插，重新确认同一 UID 再烧录。若原厂命令行报告解除成功后找不到设备（代码 5），重插后改用原厂界面重新搜索并下载完整 HEX。
+3. **下载校验成功后无需拔插。** 保持连接，等待 LinkW 首次解压固件，直到上位机显示探针 ID 和 COM 口。
+
+| 板型 | 完整 HEX |
+| --- | --- |
+| LinkE · CH32V305FBP | `dist/LinkE-HS-CH32V305-WCHISP.hex` |
+| LinkW · CH32V208GBU | `dist/LinkW/LinkW-BLE-CH32V208-WCHISP.hex` |
+
+命令行可用 `linkectl isp read` 读取芯片、保护状态和完整 HEX 信息。核对 ISP UID 后，`linkectl isp write UID --yes` 会覆盖引导及应用，检测到保护时拒绝写入。日常更新使用 `linkectl upgrade ID --yes`，仅更新匹配板型的应用。
+
+本地编译时从 WCH 原厂整包提取匹配的前 8 KiB 引导程序。导入命令为 `.\PCSoftware\package-wch.ps1 -IspOnly`，原厂工具位于 `dist/WCH/WCHISPTool`。详见 [WCHISPStudio 使用步骤](WCHLink-Mul/linkw/README.md#用-wchispstudio-写入完整-hex)。
 
 ## 恢复原厂
 

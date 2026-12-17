@@ -53,11 +53,26 @@ namespace LinkE {
         static string Field(string s,string pat) {
             return Regex.Match(s,pat,RegexOptions.IgnoreCase).Groups[1].Value;
         }
+        public static string[] MapInterfaces(string modes,int count) {
+            var buses=modes.Split(',').Select(s=>Normalize(s.Trim())).ToArray();
+            if(buses.Length==1) return Enumerable.Repeat(buses[0],count).ToArray();
+            if(buses.Length!=count)throw new ArgumentException("请提供一个通用接口或为每只下载器依次指定一个接口。");
+            return buses;
+        }
         public static void Detect(Probe probe,string bus,Action<string> report) {
-            bus=Normalize(bus);
-            bool swd=bus=="ARM-SWD", rv=bus=="RV-SWD", sdi=bus=="WCH-SDI" || rv;
             if(!Regex.IsMatch(probe.Serial,@"\A[0-9A-Fa-f]{8,10}\z") || Probe.Find().Count(p=>p.Serial==probe.Serial)!=1)
                 throw new IOException("需要唯一的下载器序列号。");
+            if(probe.Read().Current.DebugHighZ)throw new IOException("下载口已高阻，请先恢复下载口。");
+            DetectCore(probe.Serial,0,bus,report);
+        }
+        public static void DetectTcp(string serial,int port,string bus,Action<string> report) {
+            if(serial==null||!Regex.IsMatch(serial,@"\A[0-9A-Fa-f]{10}\z")||port<1||port>65535)
+                throw new ArgumentException("无效的 LinkW ID 或 TCP 端口。");
+            DetectCore(serial,port,bus,report);
+        }
+        static void DetectCore(string serial,int port,string bus,Action<string> report) {
+            bus=Normalize(bus);
+            bool swd=bus=="ARM-SWD", rv=bus=="RV-SWD", sdi=bus=="WCH-SDI" || rv;
             // Let OpenOCD discover each TAP and its IR length. Do not retry with a hardware reset.
             string cmd=sdi?"init; wch_chip_id; echo [targets]":swd?"init; arm_ids":
                 "proc jtag_init {} {jtag arp_init}; init; scan_chain";
@@ -65,11 +80,13 @@ namespace LinkE {
             var start=new ProcessStartInfo {
                 WorkingDirectory=Root,FileName=Path.Combine(Root,"OpenOCD","openocd.exe"),
                 CreateNoWindow=true,UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true,
-                Arguments=(sdi?"-c \"set wch_mode "+(rv?"5":"4")+"\" ":"")+"-f "+config+" -c \"adapter serial "+probe.Serial+
+                Arguments=(port==0?"":"-c \"set LINKW_PORT "+port+"\" ")+(sdi?"-c \"set wch_mode "+(rv?"5":"4")+"\" ":"")+"-f "+config+" -c \""+
+                    (port==0?"adapter serial "+serial:"adapter speed 1000")+
                     "; gdb port disabled; tcl port disabled; telnet port disabled; "+cmd+"; shutdown\""
             };
-            string log=Run(start);
-            if(log.IndexOf("serial="+probe.Serial,StringComparison.OrdinalIgnoreCase)<0)
+            string log=Run(start,port==0?12000:30000,port==0);
+            string opened=port==0?@"\bserial=":@"\bSerial#\s*=\s*";
+            if(!Regex.IsMatch(log,opened+Regex.Escape(serial)+@"\b",RegexOptions.IgnoreCase))
                 throw new IOException("未打开指定探针，请关闭其他调试工具并刷新。");
             if(sdi && log.IndexOf("Returned data 00",StringComparison.OrdinalIgnoreCase)<0)
                 throw new IOException("探针未建立 "+bus+" 连接，请检查固件版本和目标接线。");
@@ -87,13 +104,21 @@ namespace LinkE {
             });
             Decode("rv",log,report);
         }
-        static string Run(ProcessStartInfo start) {
+        static string Run(ProcessStartInfo start,int timeout=12000,bool retryOpen=false) {
             using(var p=Process.Start(start)) {
                 var stdout=p.StandardOutput.ReadToEndAsync();
                 var stderr=p.StandardError.ReadToEndAsync();
-                if(!p.WaitForExit(12000)) {p.Kill(); throw new TimeoutException("识别超时，请检查供电和接线。");}
+                if(!p.WaitForExit(timeout)) {p.Kill(); throw new TimeoutException("识别超时，请检查供电和接线。");}
                 string log=stdout.Result+"\n"+stderr.Result;
                 if(p.ExitCode!=0) {
+                    // WinUSB may be briefly busy while a parallel process enumerates
+                    // serial numbers. Never reissue a command once an adapter opened.
+                    if(retryOpen && log.IndexOf("could not open device 0x1209:0x0001: Access denied",StringComparison.OrdinalIgnoreCase)>=0
+                        && log.IndexOf("Using CMSIS-DAP",StringComparison.OrdinalIgnoreCase)<0
+                        && log.IndexOf("CMSIS-DAP: Serial#",StringComparison.OrdinalIgnoreCase)<0){
+                        System.Threading.Thread.Sleep(250);
+                        return Run(start,timeout,false);
+                    }
                     string reason=log.Split('\n').FirstOrDefault(l=>l.StartsWith("Error:"));
                     if (log.IndexOf("Returned data ff",StringComparison.OrdinalIgnoreCase)>=0)
                         throw new IOException("探针未建立连接，请核对接口、目标接线和探针固件版本。");

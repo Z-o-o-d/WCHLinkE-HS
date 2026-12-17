@@ -8,6 +8,7 @@
 #define DATA1 USBHS_UEP_T_TOG_DATA1
 #define NAK USBHS_UEP_T_RES_NAK
 #define STALL USBHS_UEP_T_RES_STALL
+#include "usb_log.h"
 #define LOHI(x) ((x)&255), ((x)>>8)
 static uint8_t ep0[64] DMA, rx[512] DMA, tx[512] DMA, hid_in[8] DMA;
 static uint8_t config, address, idle;
@@ -22,7 +23,7 @@ static uint8_t scratch[192];
 #define USB_MAKER VENDOR " " LINKE_LABEL " | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS"
 #define USB_FEATURES "CMSIS-DAP v2 / SWD / JTAG / WCH-SDI / UART / HID Power + RST"
 static const char *const strings[] = {
-    USB_MAKER, PRODUCT, serial, "CMSIS-DAP v2", "LinkE-HS Power", USB_FEATURES
+    USB_MAKER, PRODUCT, serial, "CMSIS-DAP v2", "LinkE-HS Power", USB_FEATURES, "LinkE-HS Log"
 };
 // utf16 also writes a terminating pair after the transmitted descriptor.
 _Static_assert(2 + 2 * sizeof(USB_MAKER) <= sizeof(scratch), "USB manufacturer too long");
@@ -37,7 +38,7 @@ static const uint8_t report[] = {
     0x09,2,0xb1,2,0x09,3,0x81,2,0xc0
 };
 static uint8_t cfg[] = {
-    9,2,123,0,4,1,6,0x80,250,
+    9,2,148,0,5,1,6,0x80,250,
     9,4,0,0,2,255,0,0,4,
     7,5,1,2,0,2,0, 7,5,0x81,2,0,2,0,
     9,4,1,0,1,3,0,0,5,
@@ -48,9 +49,10 @@ static uint8_t cfg[] = {
     5,0x24,0,0x10,1, 5,0x24,1,0,3, 4,0x24,2,2, 5,0x24,6,2,3,
     7,5,0x83,3,16,0,8,
     9,4,3,0,2,10,0,0,0,
-    7,5,4,2,0,2,0, 7,5,0x84,2,0,2,0
+    7,5,4,2,0,2,0, 7,5,0x84,2,0,2,0,
+    LOG_DESCRIPTOR(7)
 };
-_Static_assert(sizeof(cfg)==123,"configuration length");
+_Static_assert(sizeof(cfg)==148,"configuration length");
 static const uint8_t lang[] = {4,3,9,4};
 static const uint8_t msft[] = {18,3,'M',0,'S',0,'F',0,'T',0,'1',0,'0',0,'0',0,0x20,0};
 static const uint8_t compat[40] = {
@@ -61,7 +63,10 @@ static void endpoints(void)
 {
     packet = (U->SPEED_TYPE & USBHS_USB_SPEED_TYPE) == USBHS_USB_SPEED_HIGH ? 512 : 64;
     U->ENDP_CONFIG = USBHS_UEP1_R_EN | USBHS_UEP1_T_EN | USBHS_UEP2_T_EN |
-                     USBHS_UEP3_T_EN | USBHS_UEP4_T_EN | USBHS_UEP4_R_EN;
+                     USBHS_UEP3_T_EN | USBHS_UEP4_T_EN | USBHS_UEP4_R_EN | USBHS_UEP5_T_EN;
+    U->UEP5_TX_DMA = (uint32_t)&log_tx;
+    U->UEP5_MAX_LEN = sizeof(log_tx);
+    U->UEP5_TX_CTRL = NAK;
     cdc_reset(packet);
     U->UEP0_MAX_LEN = 64;
     U->UEP1_MAX_LEN = packet;
@@ -110,6 +115,7 @@ static volatile uint8_t *endpoint(unsigned index)
     if (index == 0x84) return &U->UEP4_TX_CTRL;
     if (index == 1) return &U->UEP1_RX_CTRL;
     if (index == 0x81) return &U->UEP1_TX_CTRL;
+    if (index == 0x85) return &U->UEP5_TX_CTRL;
     if (index == 0x82) return &U->UEP2_TX_CTRL;
     return NULL;
 }
@@ -150,9 +156,10 @@ static void setup(void)
         } else return stall();
         break;
     case 0x8106:
-        if (index != 1) return stall();
-        if (value == 0x2200) REPLY(report);
-        else if (value == 0x2100) { next_in = cfg+41; size = 9; }
+        if (index != 1 && index != 4) return stall();
+        if (value == 0x2200 && index == 4) REPLY(log_report);
+        else if (value == 0x2200) REPLY(report);
+        else if (value == 0x2100) { next_in = cfg+(index==4?132:41); size = 9; }
         else return stall();
         break;
     case 0xc020:
@@ -177,13 +184,14 @@ static void setup(void)
     case 0x0009:
         if (value > 1) return stall();
         config = value;
+        probe_log(LOG_USB,config,packet);
         dap_reset();
 
         endpoints();
         break;
     case 0x8008: scratch[0] = config; size = 1; break;
     case 0x810a: scratch[0] = 0; size = 1; break;
-    case 0x010b: if (value || index > 3) return stall(); break;
+    case 0x010b: if (value || index > 4) return stall(); break;
     case 0x8000: case 0x8100: case 0x8200:
         scratch[0] = ctrl && req == 0x8200 && (*ctrl & 3) == STALL;
         scratch[1] = 0;
@@ -200,9 +208,12 @@ static void setup(void)
         return;
     case 0xa121: if (index != 2) return stall(); REPLY(coding); break;
     case 0x2122: if (index != 2) return stall(); break;
-    case 0x210a: idle = value >> 8; break;
-    case 0xa102: scratch[0] = idle; size = 1; break;
+    case 0x210a: if(index==4)log_idle=value>>8;else idle=value>>8; break;
+    case 0xa102: scratch[0] = index==4?log_idle:idle; size = 1; break;
     case 0xa101:
+        if(index==4 && (value==0x100 || value==0x300)){
+            memcpy(scratch,value==0x300?&log_status:&log_tx,8);size=8;break;
+        }
         if (index != 1 || (value != 0x300 && value != 0x100)) return stall();
         report_state(scratch, packet == 512);
         size = 8;
@@ -231,6 +242,9 @@ static void transfer(uint8_t st)
         if (setting_line) {
             setting_line = false;
             if (U->RX_LEN != 7 || !cdc_configure(ep0)) return stall();
+            uint32_t baud;
+            memcpy(&baud,ep0,4);
+            probe_log(LOG_BAUD,0,baud);
             send_part(DATA1);
         } else if (setting_power) {
             setting_power = false;
@@ -254,6 +268,7 @@ static void transfer(uint8_t st)
         U->UEP1_TX_CTRL = ((U->UEP1_TX_CTRL ^ DATA1) & DATA1) | NAK;
         U->UEP1_RX_CTRL &= DATA1;
         break;
+    case USBHS_UIS_TOKEN_IN | 5: log_sent(); break;
     case USBHS_UIS_TOKEN_IN | 4: cdc_sent(); break;
     case USBHS_UIS_TOKEN_OUT | 4:
         if (st & USBHS_UIS_TOG_OK) cdc_receive(U->RX_LEN);
@@ -282,7 +297,7 @@ int main(void)
     // Single-buffer polling. INT_BUSY NAKs new traffic during a transaction.
     for (;;) {
         led_service();
-        if (config) cdc_service();
+        if (config) { cdc_service();log_poll(); }
         uint8_t flags = U->INT_FG;
         if (flags & USBHS_UIF_BUS_RST) {
             config = 0;

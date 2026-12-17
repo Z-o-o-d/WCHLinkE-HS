@@ -1,0 +1,90 @@
+<Window x:Class="LinkEGui.LinkWGuide"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="LinkW 烧录指引" Width="610" Height="624" MinWidth="465" MinHeight="390"
+    WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True"
+    FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" TextOptions.TextFormattingMode="Display"
+    Background="{DynamicResource Page}" Foreground="{DynamicResource Text}">
+  <Window.Resources>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Body" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="{DynamicResource MinorText}"/>
+      <Setter Property="LineHeight" Value="22"/>
+      <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
+    <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="15"/>
+    </Style>
+    <Style x:Key="StepNumber" TargetType="Border">
+      <Setter Property="Width" Value="25"/><Setter Property="Height" Value="25"/>
+      <Setter Property="CornerRadius" Value="13"/><Setter Property="Background" Value="{DynamicResource Accent}"/>
+      <Setter Property="Margin" Value="0,0,12,0"/><Setter Property="VerticalAlignment" Value="Top"/>
+    </Style>
+    <Style x:Key="Digit" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel x:Name="GuideLayout" Background="{DynamicResource Page}" Margin="20,15,20,16">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,13">
+      <Border DockPanel.Dock="Right" VerticalAlignment="Center" Background="{DynamicResource Field}"
+              BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="11,3">
+        <TextBlock FontFamily="Consolas" Foreground="{DynamicResource Accent}" Text="CH32V208GBU"/>
+      </Border>
+      <TextBlock FontSize="19" FontWeight="SemiBold" Text="LinkW · USB ISP 烧录"/>
+    </DockPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,13,0,0">
+      <Button DockPanel.Dock="Right" Click="CloseGuide" MinWidth="72" Content="关闭"/>
+      <Button x:Name="CopyPath" DockPanel.Dock="Right" Margin="8,0" Click="CopyHex" Content="复制 HEX 路径"
+              Style="{StaticResource AccentButtonStyle}"/>
+      <TextBlock x:Name="PathHint" FontSize="13" Foreground="{DynamicResource MinorText}" AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+    <ScrollViewer x:Name="Steps" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Border Background="{DynamicResource CardFill}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="17,16" CornerRadius="9">
+        <StackPanel>
+          <DockPanel>
+            <Border Style="{StaticResource StepNumber}"><TextBlock Style="{StaticResource Digit}" Text="1"/></Border>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}" Text="进入 BOOT"/>
+              <TextBlock Style="{StaticResource Body}" Text="按住 BOOT 接入 USB 后松开。只让一只下载器进入 BOOT。"/>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,15,0,0">
+            <Border Style="{StaticResource StepNumber}"><TextBlock Style="{StaticResource Digit}" Text="2"/></Border>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}" Text="先点「一键烧录」"/>
+              <TextBlock Style="{StaticResource Body}" Text="默认出厂版和官方原装版都用这个按钮。核对 UID、型号和版本后确认写入。校验成功直接到第 5 步。"/>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,15,0,0">
+            <Border Style="{StaticResource StepNumber}"><TextBlock Style="{StaticResource Digit}" Text="3"/></Border>
+            <StackPanel>
+              <TextBlock x:Name="ProtectStep" Style="{StaticResource Heading}" Text="仅在提示读保护时处理"/>
+              <TextBlock Style="{StaticResource Body}" Text="官方原装版可能开启读保护。在「原厂工具」中选 CH32V208GBU 和 USB，搜索并核对 UID，再点「解除代码保护」。"/>
+              <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="解除保护会整片擦除。保留读保护请走 IAP。其他错误请先查日志。"/>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,15,0,0">
+            <Border Style="{StaticResource StepNumber}"><TextBlock Style="{StaticResource Digit}" Text="4"/></Border>
+            <StackPanel>
+              <TextBlock x:Name="RetryStep" Style="{StaticResource Heading}" Text="解除成功后按住 BOOT 重插，再点「一键烧录」"/>
+              <TextBlock Style="{StaticResource Body}" Text="确认 UID 与上次相同。如果解除成功后报告代码 5，重插后在原厂工具中重新搜索，选择同一 UID 和下方完整 HEX，点击「下载」。"/>
+              <TextBlock x:Name="HexName" FontFamily="Consolas" Foreground="{DynamicResource Accent}" Margin="0,4,0,0"/>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,15,0,0">
+            <Border Style="{StaticResource StepNumber}"><TextBlock Style="{StaticResource Digit}" Text="5"/></Border>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}" Foreground="{DynamicResource Accent}" Text="下载成功后不要拔插，等待首次解压"/>
+              <TextBlock Style="{StaticResource Body}" Text="保持供电。首次启动解压固件时，电脑暂时看不到下载器。等 LinkE-GUI 显示探针 ID 和 COM 口后，核对固件版本。"/>
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </ScrollViewer>
+  </DockPanel>
+</Window>
