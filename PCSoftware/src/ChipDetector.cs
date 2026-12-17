@@ -43,7 +43,8 @@ namespace LinkE {
             uint id=Hex(value);
             if(id==0 || id==uint.MaxValue) return "无有效 ID。";
             var choices=Rows().Where(c=>(c[0]==key || (key=="RV-SWD" && c[0]=="WCH-SDI"))
-                && (source==null || (c[6]!="离线" && (c[5]=="" || c[5].Equals(source,StringComparison.OrdinalIgnoreCase))))
+                && (source==null || (c[6]!="离线" && (c[5]=="" || c[5].Equals(source,StringComparison.OrdinalIgnoreCase)
+                    || (c[5]=="TAP" && source.StartsWith("TAP+",StringComparison.Ordinal)))))
                 && (id & Hex(c[2]))==Hex(c[1]))
                 .OrderByDescending(c=>Hex(c[2])).Select(c=>c[3]).Distinct().ToArray();
             if(choices.Length==0) return "未收录此 ID，暂时无法判断系列。";
@@ -57,8 +58,9 @@ namespace LinkE {
             bool swd=bus=="ARM-SWD", rv=bus=="RV-SWD", sdi=bus=="WCH-SDI" || rv;
             if(!Regex.IsMatch(probe.Serial,@"\A[0-9A-Fa-f]{8,10}\z") || Probe.Find().Count(p=>p.Serial==probe.Serial)!=1)
                 throw new IOException("需要唯一的下载器序列号。");
+            // Let OpenOCD discover each TAP and its IR length. Do not retry with a hardware reset.
             string cmd=sdi?"init; wch_chip_id; echo [targets]":swd?"init; arm_ids":
-                "jtag newtap detect cpu -irlen 5; init; scan_chain";
+                "proc jtag_init {} {jtag arp_init}; init; scan_chain";
             string config=sdi?"wch-id.cfg":swd?"arm-id.cfg":"linke.cfg";
             var start=new ProcessStartInfo {
                 WorkingDirectory=Root,FileName=Path.Combine(Root,"OpenOCD","openocd.exe"),
@@ -100,16 +102,29 @@ namespace LinkE {
                 return log;
             }
         }
+        static void DecodeJtag(string log,Action<string> report) {
+            var ids=Regex.Matches(log,@"tap/device found:\s*0x([0-9a-f]{8})\b",RegexOptions.IgnoreCase)
+                .Cast<Match>().Select(m=>"0x"+m.Groups[1].Value.ToUpperInvariant()).ToArray();
+            if(ids.Length==0 || ids.Any(id=>id=="0x00000000" || id=="0xFFFFFFFF") ||
+               log.Contains("JTAG scan chain interrogation failed"))
+                throw new IOException("未读到有效 JTAG 链，请检查接线、供电和 nTRST 电平。");
+            report("JTAG TAP ID  "+String.Join("  /  ",ids));
+            if(log.Contains("IR capture error")) report("指令寄存器检查失败，请核对 JTAG 链。");
+            // A shared ARM core or ETB alone does not identify the board.
+            string source=ids.Length==1?"TAP":"TAP+"+String.Join("+",ids.Skip(1));
+            report(Guess("JTAG",ids[0],source));
+        }
         public static void Decode(string bus,string log,Action<string> report) {
             bus=Normalize(bus);
-            bool arm=bus=="ARM-SWD", jtag=bus=="JTAG";
-            string address=jtag?"TAP":"0x1FFFF704";
+            if(bus=="JTAG") {DecodeJtag(log,report);return;}
+            bool arm=bus=="ARM-SWD";
+            string address="0x1FFFF704";
             string id="";
             if(arm) {
                 var match=Regex.Match(log,@"(0x(?:e0042000|e0044000|40015800|40013400|40007080|5c001000|10000100|41002018)):\s*([0-9a-f]{8})\b",RegexOptions.IgnoreCase);
                 address=match.Groups[1].Value;
                 id=match.Groups[2].Value;
-            } else id=Field(log,jtag?@"tap/device found:\s*0x([0-9a-f]{8})":@"0x1ffff704:\s*([0-9a-f]{8})");
+            } else id=Field(log,@"0x1ffff704:\s*([0-9a-f]{8})");
             string cpu=Field(log,@"0xe000ed00:\s*([0-9a-f]{8})");
             string dp=Field(log,@"SWD DPIDR\s+0x([0-9a-f]{8})");
             if(id.Length!=8 || id=="00000000" || id.ToUpperInvariant()=="FFFFFFFF") {
@@ -118,7 +133,7 @@ namespace LinkE {
                 throw new IOException("未读到有效 Chip ID，请核对接口选择、接线和供电。");
             }
             string raw="0x"+id.ToUpperInvariant();
-            report(bus+(jtag?" TAP ID  ":" Chip ID  ")+raw);
+            report(bus+" Chip ID  "+raw);
             if(log.Contains("found 2 harts") || (log.Contains("[ch32h417.cpu0] Examination succeed") &&
                 log.Contains("[ch32h417.cpu1] Examination succeed"))) report("RISC-V  ·  2 harts");
             if(arm && cpu.Length==8) report("CPUID 0x"+cpu.ToUpperInvariant()+"   "+address+

@@ -10,10 +10,11 @@ try {
     if($LASTEXITCODE){throw 'Detector test failed'}
     $version=(Get-Content WCHLink-Mul/VERSION -Raw).Trim()
     $fw=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path dist/LinkE-HS.bin).Path))
-    if ($version -notmatch '^2\.0\.\d+$' -or !$fw.Contains("LinkE-HS v$version | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS")) {
+    $label=if($version -cmatch '^local\d{14}$'){$version}else{"v$version"}
+    if ($label -cnotmatch '^(v2\.1\.(?:0|[1-9][0-9]*)|local\d{14})$' -or !$fw.Contains("LinkE-HS $label | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS")) {
         throw 'Firmware version or USB documentation URL mismatch'
     }
-    Write-Host "Firmware v$version checked"
+    Write-Host "Firmware $label checked"
     foreach($name in 'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
         if((Get-FileHash "Openocd/$name").Hash -ne (Get-FileHash "dist/$name").Hash) {
             throw "Stale configuration: $name. Run WCHLink-Mul/build.ps1"

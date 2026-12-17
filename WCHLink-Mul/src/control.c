@@ -10,34 +10,40 @@
 #define SECOND 0x0801f000u
 #define MAGIC 0x4c450200u
 static uint32_t active, generation;
-static uint8_t defaults = 19, route = 2;
+static uint16_t defaults = 19;
+static uint8_t route = 2;
 #define UART_Z  0x20u
 #define DEBUG_Z 0x40u
 #define Z_MASK (UART_Z | DEBUG_Z)
+#define RST_PP  0x80u
+#define RST_PU  0x100u
+#define DRIVE_MASK (RST_PP | RST_PU)
 static uint8_t isolation;
+static uint16_t drive_bits;
 
 bool debug_high_z(void) { return (isolation & DEBUG_Z) != 0; }
 static bool rst_high_z(void) { return route != 0 && debug_high_z(); }
 
 static bool valid(unsigned bits)
 {
-    return !(bits & 0x80) && (bits & 0x18) != 0x18 &&
+    return (bits & DRIVE_MASK) != DRIVE_MASK && (bits & 0x18) != 0x18 &&
            !((bits & DEBUG_Z) && (bits & 0x18) && (bits & 4));
 }
 
 static bool load_record(uint32_t addr)
 {
     volatile const uint32_t *r = (volatile const uint32_t *)addr;
-    if ((r[0]&0xffffff00u) != MAGIC || !valid(r[0]&255) ||
+    // Bit 8 was zero in all existing records. Both new flags clear means OD.
+    if ((r[0]&~0x1ffu) != MAGIC || !valid(r[0]&0x1ffu) ||
         r[2] != ~r[0] || r[3] != ~r[1]) return false;
     if (active && (int32_t)(r[1]-generation) <= 0) return false;
-    defaults = r[0]&255;
+    defaults = r[0]&0x1ffu;
     generation = r[1];
     active = addr;
     return true;
 }
 
-static bool save(uint8_t bits)
+static bool save(uint16_t bits)
 {
     if (bits == defaults) return true;
     uint32_t addr = active == FIRST ? SECOND : FIRST;
@@ -50,18 +56,22 @@ static bool save(uint8_t bits)
     return ok && load_record(addr) && defaults == bits;
 }
 
-static void apply(uint8_t bits)
+static void apply(uint16_t bits)
 {
     // Disconnect before removing power. Reconnect only after power is applied.
     bool detach = (bits & DEBUG_Z) && !debug_high_z();
     isolation = bits & Z_MASK;
     if (detach || (power_get() & ~(unsigned)bits) != 0) dap_reset();
     route = (bits >> 3) & 3;
+    drive_bits = bits & DRIVE_MASK;
+    enum rst_output output = drive_bits == RST_PP ? RST_PUSH_PULL :
+                             drive_bits == RST_PU ? RST_PULL_UP : RST_OPEN_DRAIN;
     if (bits & UART_Z) cdc_set_high_z(true);
-    if (rst_high_z()) rst_mode(true, false);
-    else if (bits & 4) rst_mode(false, true);
+    if (rst_high_z()) rst_mode(RST_FLOAT, false);
+    else if (bits & 4) rst_mode(output, true);
+    else if (output != RST_PUSH_PULL) rst_mode(output, false);
     power_set(bits & 3);
-    if (!rst_high_z() && !(bits & 4)) rst_mode(false, false);
+    if (!rst_high_z() && !(bits & 4) && output == RST_PUSH_PULL) rst_mode(output, false);
     if (!(bits & UART_Z)) cdc_set_high_z(false);
 }
 
@@ -91,9 +101,12 @@ void report_state(uint8_t *dst, bool hs)
 {
     memcpy(dst, "LEHS", 4);
     dst[4] = 2;
-    dst[5] = power_get() | ((GPIOC->OUTDR & 256) ? 0 : 4) | (route << 3) | isolation;
-    dst[6] = defaults | (hs ? 128 : 0);
-    dst[7] = 2 | 4 | ((GPIOC->INDR & 256) ? 1 : 0); // bit 1: high-Z, bit 2: blue LED locator
+    dst[5] = power_get() | ((GPIOC->OUTDR & 256) ? 0 : 4) | (route << 3) | isolation | 128; // supports PU
+    // Keep USB speed in byte 6 bit 7 for older hosts. Report drive mode separately.
+    dst[6] = (defaults & 127) | (hs ? 128 : 0);
+    dst[7] = ((GPIOC->INDR & 256) ? 1 : 0) | 2 | 4 | 8  // PC8, Hi-Z, locator, RST mode support
+           | ((drive_bits & RST_PP) ? 16 : 0) | ((defaults & RST_PP) ? 32 : 0)
+           | ((drive_bits & RST_PU) ? 64 : 0) | ((defaults & RST_PU) ? 128 : 0);
 }
 
 // LinkE-R0-1v3: same boot selection record used by the two supplied
@@ -121,7 +134,7 @@ void finish_control(void)
     delay_us(25000);
     port_enable(false);
     cdc_set_high_z(true);
-    rst_mode(true, false);
+    rst_mode(RST_FLOAT, false);
     USBHSD->CONTROL = USBHS_UC_CLR_ALL | USBHS_UC_RESET_SIE;
     delay_us(50000);
     NVIC_SystemReset();
@@ -131,15 +144,19 @@ void finish_control(void)
 bool control_request(const uint8_t *p)
 {
     if (memcmp(p,"LEHS",4) || p[4] != 2 || p[7] != (0x5a ^ p[5] ^ p[6])) return false;
-    uint8_t bits = p[5];
+    uint16_t bits = p[5];
     switch (p[6]) {
-    // Legacy clients cannot see the two switches. Preserve their states.
-    case 1: case 4:
+    // 7/8 select OD or PP, 9/10 select internal pull-up. Preserve legacy writes.
+    case 1: case 4: case 7: case 9:
+        if (p[6] == 9) bits |= RST_PU;
+        else if (p[6] != 7) bits = (bits & ~RST_PP) | drive_bits;
         if (p[6] == 1) bits = (bits & ~Z_MASK) | isolation;
         if (!valid(bits)) return false;
         apply(bits);
         return true;
-    case 2: case 5:
+    case 2: case 5: case 8: case 10:
+        if (p[6] == 10) bits |= RST_PU;
+        else if (p[6] != 8) bits = (bits & ~RST_PP) | (defaults & DRIVE_MASK);
         if (p[6] == 2) bits = (bits & ~Z_MASK) | (defaults & Z_MASK);
         return valid(bits) && save(bits);
     case 6: return led_locate(p[5]);

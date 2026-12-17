@@ -15,11 +15,11 @@ static bool setting_power, setting_line;
 static unsigned packet;
 static const uint8_t *next_in;
 static unsigned remaining;
-static uint8_t scratch[160];
+static uint8_t scratch[192];
 
 // Basic USB inventories expose iManufacturer even when they skip configurations.
 // The full patch number is in iManufacturer and DAP_Info 0x09.
-#define USB_MAKER VENDOR " v" LINKE_VERSION " | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS"
+#define USB_MAKER VENDOR " " LINKE_LABEL " | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS"
 #define USB_FEATURES "CMSIS-DAP v2 / SWD / JTAG / WCH-SDI / UART / HID Power + RST"
 static const char *const strings[] = {
     USB_MAKER, PRODUCT, serial, "CMSIS-DAP v2", "LinkE-HS Power", USB_FEATURES

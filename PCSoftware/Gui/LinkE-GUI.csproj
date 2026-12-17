@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>12</LangVersion>
+    <PlatformTarget>x86</PlatformTarget>
+    <RootNamespace>LinkEGui</RootNamespace>
+    <AssemblyName>LinkE-GUI</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../tests/GuiSmoke.cs" Condition="'$(GuiSmoke)'=='true'" Link="GuiSmoke.cs" />
+    <Compile Include="../src/LinkApi.cs;../src/LinkIap.cs;../src/ChipDetector.cs;../src/Firmware.cs" Link="Backend/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

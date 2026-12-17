@@ -16,8 +16,11 @@ namespace LinkE {
         const string Bin = "FIRMWARE_USB_JTAG_CH32V305.bin";
 
         internal static string ParseVersion(string text) {
-            var match=System.Text.RegularExpressions.Regex.Match(text,@"LinkE-HS v([0-9]+\.[0-9]+\.[0-9]+) \| Docs: ");
-            return match.Success ? match.Groups[1].Value : null;
+            var match=System.Text.RegularExpressions.Regex.Match(text,@"LinkE-HS (v[0-9]+\.[0-9]+\.[0-9]+|local[0-9]{14}) \| Docs: ");
+            return match.Success ? match.Groups[1].Value.TrimStart('v') : null;
+        }
+        public static string VersionLabel(string version) {
+            return version==null?"版本未知":version.StartsWith("local",StringComparison.Ordinal)?version:"v"+version;
         }
         public static string ImageVersion() {
             try {return ParseVersion(Encoding.ASCII.GetString(ReadApp("hs")));}

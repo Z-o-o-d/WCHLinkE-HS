@@ -17,9 +17,10 @@ def main():
         parser.error('No matching LinkE-HS')
 
     version = args.version or (Path(__file__).resolve().parents[2] / 'WCHLink-Mul/VERSION').read_text().strip()
+    label = version if version.startswith('local') else 'v' + version
     cfg = dev[0]
     fields = [
-        ('iManufacturer', dev.iManufacturer, f'LinkE-HS v{version} | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS'),
+        ('iManufacturer', dev.iManufacturer, f'LinkE-HS {label} | Docs: https://github.com/Z-o-o-d/WCHLinkE-HS'),
         ('iProduct', dev.iProduct, 'LinkE-HS CMSIS-DAP'),
         ('iSerialNumber', dev.iSerialNumber, args.id),
         ('iConfiguration', cfg.iConfiguration, 'CMSIS-DAP v2 / SWD / JTAG / WCH-SDI / UART / HID Power + RST'),

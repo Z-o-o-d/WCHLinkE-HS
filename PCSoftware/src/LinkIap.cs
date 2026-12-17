@@ -65,9 +65,12 @@ namespace LinkE {
             throw new IOException("未打开 4348:55E0，请确认 WCH 驱动并关闭原厂升级工具。");
         }
         public static void Identify() { WithDevice(i=>Console.WriteLine("4348:55E0 IAP EP2 ACK 00 00 index "+i)); }
-        public static void Update(string kind,Action<string> report) {
+        public static void Update(string kind,Action<string> report) { Update(kind,report,null); }
+        public static void Update(string kind,Action<string> report,string expectedHash) {
             byte[] data=Firmware.ReadApp(kind);
-            report("SHA256 "+Firmware.Hash(data));
+            string hash=Firmware.Hash(data);
+            if(expectedHash!=null && hash!=expectedHash) throw new InvalidDataException("确认后固件发生变化，请重新选择。");
+            report("SHA256 "+hash);
             WithDevice(i=>{
                 Stream(i,0x80,data,report);
                 Stream(i,0x82,data,report);

@@ -17,3 +17,6 @@ __pycache__/
 *.ihex
 *.dfu
 *.dump
+
+/PCSoftware/Gui/obj/
+/PCSoftware/Gui/bin/

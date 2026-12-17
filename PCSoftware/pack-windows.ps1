@@ -5,13 +5,13 @@ try {
     $stage=Join-Path $PSScriptRoot ("build/package-"+[guid]::NewGuid().ToString("N"))
     $app=Join-Path $stage 'LinkE-HS'
     New-Item -ItemType Directory -Force "$app/OpenOCD","$app/licenses",dist/packages | Out-Null
-    foreach ($file in 'LinkE-HS.bin','LinkE-Switcher.exe','LinkE.dll','linkectl.exe','chip-id.csv',
+    foreach ($file in 'LinkE-HS.bin','LinkE-GUI.exe','LinkE.dll','linkectl.exe','chip-id.csv',
                       'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
         Copy-Item -LiteralPath "dist/$file" -Destination $app
     }
     Copy-Item PCSoftware/package-wch.ps1,Openocd/flash-hpm5e31.ps1,Openocd/hpm5e31_ec_io.cfg "$app/"
     New-Item -ItemType Directory -Path "$app/images" | Out-Null
-    Copy-Item PCSoftware/docs/linke-board.png,PCSoftware/docs/linke-schematic.png "$app/images/"
+    Copy-Item PCSoftware/docs/linke-board.png,PCSoftware/docs/linke-schematic.png,PCSoftware/docs/linke-gui.png "$app/images/"
     New-Item -ItemType Directory -Force "$app/hpm/soc" | Out-Null
     Copy-Item Openocd/hpm/LICENSE "$app/hpm/"
     foreach ($cfg in 'hpm5e00.cfg','hpm_common.cfg','hpm_common_csr.cfg','hpm_reset.cfg') {
@@ -32,8 +32,9 @@ try {
         if (Test-Path -LiteralPath $path) {Copy-Item -LiteralPath $path -Destination "$app/OpenOCD/" -Recurse}
     }
     $fw=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$app/LinkE-HS.bin"))
-    if ($fw -notmatch 'LinkE-HS v(2\.0\.\d+) \| Docs: '){throw 'Unversioned binary'}
-    $version=$Matches[1]
+    if ($fw -cnotmatch 'LinkE-HS (v2\.1\.(?:0|[1-9][0-9]*)|local\d{14}) \| Docs: '){throw 'Unversioned binary'}
+    $label=$Matches[1]
+    $version=$label -creplace '^v',''
     Set-Content "$app/VERSION" $version -Encoding ascii
     foreach ($file in Get-ChildItem -LiteralPath $app -File -Recurse) {
         if ($file.Extension -match '^\.(hex|ihex|bin|elf|log|axf|s19|srec|dump|map|dfu)$' -and $file.FullName -ne "$app\LinkE-HS.bin") {
@@ -47,5 +48,5 @@ try {
     Get-FileHash $zip,dist/packages/LinkE-HS.bin | ForEach-Object {
         "$($_.Hash)  $(Split-Path $_.Path -Leaf)"
     } | Set-Content dist/packages/SHA256SUMS -Encoding ascii
-    Write-Host "Packaged LinkE-HS v$version"
+    Write-Host "Packaged LinkE-HS $label"
 } finally { Pop-Location }

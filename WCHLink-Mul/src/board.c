@@ -5,7 +5,7 @@
 #define TCK (1u << 13)  // PB13
 #define TDO (1u << 14)  // PB14
 #define TDI (1u << 15)  // PB15
-#define RST (1u << 8)   // PC8, open drain
+#define RST (1u << 8)   // PC8, open drain by default
 #define BLUE (1u << 9)
 #define EN3_N (1u << 5) // PA5
 #define EN5_N (1u << 12)// PB12
@@ -117,7 +117,7 @@ void board_init(void)
     port_enable(false);
     mode(GPIOB, 10, 4);
     mode(GPIOB, 11, 4);
-    rst_mode(true, false);
+    rst_mode(RST_FLOAT, false);
     power_set(0);
     mode(GPIOA, 5, 2);
     mode(GPIOB, 12, 2);
@@ -167,13 +167,30 @@ void set_clock(uint32_t hz)
     half_ticks = (CPU_HZ / 2 + hz - 1) / hz;
 }
 
-void rst_mode(bool high_z, bool low)
+static enum rst_output rst_output = RST_FLOAT;
+
+void rst_drive(bool low)
 {
-    drive(GPIOC, RST, high_z || !low);
-    mode(GPIOC, 8, high_z ? 4 : 7); // floating input or open drain
+    // PC8 has no pull-up in output mode. Assert with OD, release as input PU.
+    // Disconnect the previous driver before changing the latch to high.
+    if (rst_output == RST_FLOAT) {
+        mode(GPIOC, 8, 4);
+        drive(GPIOC, RST, true);
+    } else if (!low && rst_output != RST_PUSH_PULL) {
+        mode(GPIOC, 8, 7);
+        drive(GPIOC, RST, true);
+        if (rst_output == RST_PULL_UP) mode(GPIOC, 8, 8);
+    } else {
+        drive(GPIOC, RST, !low);
+        mode(GPIOC, 8, rst_output == RST_PUSH_PULL ? 3 : 7);
+    }
 }
 
-void rst_drive(bool low) { drive(GPIOC, RST, !low); }
+void rst_mode(enum rst_output output, bool low)
+{
+    rst_output = output;
+    rst_drive(low);
+}
 
 uint8_t shift(unsigned bits, bool tms, uint8_t tdi)
 {
