@@ -3,7 +3,8 @@ param([string]$Utility="$PSScriptRoot/../../dist/WCH/WCH-LinkUtility")
 $ErrorActionPreference='Stop'
 $dist=(Resolve-Path "$PSScriptRoot/../../dist").Path
 $version=(Get-Content -LiteralPath "$dist/LinkW/VERSION" -Raw).Trim()
-if($version -cnotmatch '^local[0-9]{14}$'){throw 'Expected a local LinkW build'}
+if($version -cnotmatch '^(local[0-9]{14}|2\.1\.(0|[1-9][0-9]*))$'){throw 'Invalid LinkW version'}
+$label=if($version.StartsWith('local')){$version}else{"v$version"}
 $bin="$dist/LinkW/LinkW-BLE.bin"
 $hash=(Get-FileHash -LiteralPath $bin).Hash
 if((Get-Content "$dist/LinkW/SHA256SUMS" -Raw).Trim() -cne "$hash  LinkW-BLE.bin"){throw 'SHA256 mismatch'}
@@ -17,7 +18,7 @@ if($recovery.Length -ne $stock.Length+8192 -or
     throw 'Unknown factory image layout'
 }
 if($app.Length -lt 1028 -or $app.Length -gt $stock.Length -or $app.Length -gt 112KB -or
-   ![Text.Encoding]::ASCII.GetString($app,0,256).Contains("LinkW-BLE $version") -or
+   ![Text.Encoding]::ASCII.GetString($app,0,256).Contains("LinkW-BLE $label`0") -or
    $app[0] -ne 0x6f -or [BitConverter]::ToUInt32($app,56) -ne 0x2000 -or
    [BitConverter]::ToUInt32($app,80) -ne 0x12345678 -or
    [BitConverter]::ToUInt32($app,84) -ne 0x39373533 -or
@@ -39,7 +40,7 @@ if((Get-FileHash "$dir/$online").Hash -ne $hash -or
     throw 'Staging verification failed'
 }
 @"
-Experimental LinkW-BLE $version
+Experimental LinkW-BLE $label
 $hash  $online
 Only the LinkW online application file is customized. The utility and its
 version prompt are from WCH. The prompt may show the stock firmware version.

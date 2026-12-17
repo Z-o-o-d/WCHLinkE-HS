@@ -15,6 +15,13 @@ try {
         throw 'Firmware version or USB documentation URL mismatch'
     }
     Write-Host "Firmware $label checked"
+    if ($env:GITHUB_ACTIONS -eq 'true' -or (Test-Path dist/LinkW/LinkW-BLE.bin)) {
+        if ($env:GITHUB_ACTIONS -eq 'true' -and (Get-Content dist/LinkW/VERSION -Raw).Trim() -cne $version) {
+            throw 'LinkE and LinkW must use the same release version'
+        }
+        & ./dist/linkectl.exe ble verify
+        if ($LASTEXITCODE) {throw 'LinkW firmware verification failed'}
+    }
     foreach($name in 'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
         if((Get-FileHash "Openocd/$name").Hash -ne (Get-FileHash "dist/$name").Hash) {
             throw "Stale configuration: $name. Run WCHLink-Mul/build.ps1"

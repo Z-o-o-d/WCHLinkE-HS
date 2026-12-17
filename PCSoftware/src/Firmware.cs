@@ -57,13 +57,13 @@ namespace LinkE {
             version=File.ReadAllText(Path.Combine(dir,"VERSION")).Trim();
             byte[] app=File.ReadAllBytes(Path.Combine(dir,"LinkW-BLE.bin"));
             string sum=File.ReadAllText(Path.Combine(dir,"SHA256SUMS")).Trim();
-            if(!System.Text.RegularExpressions.Regex.IsMatch(version,@"^local\d{14}$") ||
+            if(!System.Text.RegularExpressions.Regex.IsMatch(version,@"^(?:local[0-9]{14}|2\.1\.(?:0|[1-9][0-9]*))$") ||
                !string.Equals(sum, Hash(app)+"  LinkW-BLE.bin",StringComparison.OrdinalIgnoreCase) ||
                app.Length<1028 || app.Length>112*1024 || ((app.Length+3839)/3840)*3840>112*1024 ||
                app[0]!=0x6f || BitConverter.ToUInt32(app,56)!=0x2000 ||
                BitConverter.ToUInt32(app,80)!=0x12345678 || BitConverter.ToUInt32(app,84)!=0x39373533 ||
                BitConverter.ToUInt32(app,1024)!=0x2000 ||
-               !Encoding.ASCII.GetString(app,0,256).Contains("LinkW-BLE "+version+"\0"))
+               !Encoding.ASCII.GetString(app,0,256).Contains("LinkW-BLE "+VersionLabel(version)+"\0"))
                 throw new InvalidDataException("LinkW 应用、版本或 SHA256 校验不一致。");
             return app;
         }

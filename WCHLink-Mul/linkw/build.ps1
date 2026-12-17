@@ -14,8 +14,17 @@ try {
  $hw="$root/SRC"
  $src='../src'
  New-Item -ItemType Directory -Force build | Out-Null
- $v="local"+[DateTime]::Now.ToString('yyyyMMddHHmmss')
- Set-Content build/firmware_version.h "#define LINKE_VERSION ""$v""`n#define LINKE_LABEL ""$v""" -Encoding ascii
+ if($env:GITHUB_ACTIONS -eq 'true'){
+    $v=$env:PROBE_VERSION
+    if($v -cnotmatch '^2\.1\.(0|[1-9][0-9]*)$'){throw 'Missing or invalid PROBE_VERSION'}
+    $label="v$v"
+ }else{
+    $now=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow,'China Standard Time')
+    $v='local'+$now.ToString('yyyyMMddHHmmss',[Globalization.CultureInfo]::InvariantCulture)
+    $label=$v
+ }
+ Write-Host "Building LinkW-BLE $label"
+ Set-Content build/firmware_version.h "#define LINKE_VERSION ""$v""`n#define LINKE_LABEL ""$label""" -Encoding ascii
  if((Get-FileHash "$ble/LIB/libwchble.a").Hash -ne "30AE6BBE3F06283AA0E4091DB2B1F73A0E4E24D007ECEBE2D9D4593A847781D6"){throw 'Unexpected BLE SDK revision'}
  # Keep the factory 8 KiB bootloader. The configuration area starts at 0x1e000.
  # The WCH IAP loads the executable at 0x2000. Keep the vector table,
@@ -77,6 +86,12 @@ try {
  if(!$startup.Contains('0x39373533') -or !$startup.Contains('call expand_app')){throw 'Unexpected startup code'}
  Set-Content build/start.S ("#include `"firmware_version.h`"`n"+$startup) -Encoding ascii
  $opts=@('-march=rv32imac_zicsr','-mabi=ilp32','-msmall-data-limit=0','-mrelax','-Os','-DDEBUG=0','-Wall','-ffunction-sections','-fdata-sections','-nostartfiles','-DLINKW','-DCH32V20x_D8W','-DCENTRAL_MAX_CONNECTION=0','-Ibuild','-Isrc',"-I$src","-I$src/cmsis","-I$ble/HAL/include","-I$ble/LIB","-I$ble/Peripheral/APP/include","-I$hw/Debug","-I$hw/Core","-I$hw/Peripheral/inc")
+ if($Gcc -notmatch 'riscv-wch-elf-$'){
+    # Upstream GCC splits FENCE.I out of the base ISA and names the RISC-V
+    # machine interrupt ABI differently. Keep WCH's fast ABI on the WCH compiler.
+    $opts[0]='-march=rv32imac_zicsr_zifencei'
+    $opts+=@('-Dinterrupt(x)=interrupt','-Werror=attributes')
+ }
  $files=@('build/start.S','src/board.c','src/channels.c','src/radio.c','src/usb.c',"$src/control.c","$src/cdc.c","$src/dap.c","$src/dtm.c","$src/sdi.c","$src/rvswd.c","$src/cmsis/DAP.c","$src/cmsis/SW_DP.c","$src/cmsis/JTAG_DP.c","$ble/LIB/ble_task_scheduler.S","$ble/HAL/MCU.c","$ble/HAL/RTC.c","$ble/Peripheral/APP/system_ch32v20x.c","$hw/Core/core_riscv.c")
  foreach($mod in 'adc','gpio','rcc','rtc','pwr','bkp','misc','exti','usart'){
     $file="$hw/Peripheral/src/ch32v20x_$mod.c"
@@ -119,5 +134,5 @@ try {
  Copy-Item build/packed.bin "$dest/LinkW-BLE.bin"
  Set-Content "$dest/VERSION" $v -Encoding ascii
  Set-Content "$dest/SHA256SUMS" "$((Get-FileHash "$dest/LinkW-BLE.bin").Hash)  LinkW-BLE.bin" -Encoding ascii
- Write-Host "Experimental LinkW $v single application at 0x2000. Not flashed."
+ Write-Host "Experimental LinkW $label single application at 0x2000. Not flashed."
 }finally{Pop-Location}

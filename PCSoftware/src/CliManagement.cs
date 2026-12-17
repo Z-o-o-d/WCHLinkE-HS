@@ -15,6 +15,7 @@ linkectl history [delete ID | clear --yes]
 linkectl options [auto-pair|auto-serve on|off]
 linkectl port ID [1-65535]
 linkectl select ID    | locator ID 0|1|2|3    (控制已开的 GUI)
+linkectl ble verify                           离线校验 LinkW 应用、版本与 SHA-256
 linkectl ble status [ID,ID|all] | pair ID | connect ID | disconnect ID,ID
 linkectl ble detect ID JTAG|ARM-SWD|WCH-SDI|RV-SWD
 linkectl ble forget ID --yes                 移除该设备的 Windows 配对与本机绑定
@@ -136,6 +137,11 @@ linkectl upgrade ID --yes                     自动进入 IAP、写入匹配板
             if(GuiChannel.Ask("detected",id,mode)==null)ConnectionLog.Read(c=>{
                 if(c.RememberInterface(id,mode))c.Save();
             });
+            return 0;
+        }
+        if(op=="verify"&&a.Length==2){
+            byte[] app=Firmware.ReadLinkW(out string version);
+            Console.WriteLine($"LinkW-BLE {Firmware.VersionLabel(version)} · {app.Length} bytes · SHA256 {Firmware.Hash(app)}");
             return 0;
         }
         if(op=="status"&&a.Length<=3)return await Status(a.Length==3?a[2]:"all");

@@ -1,4 +1,4 @@
-name: Build LinkE-HS and OpenOCD
+name: Build LinkE-HS, LinkW-BLE and OpenOCD
 
 on:
   push:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   probe:
-    name: LinkE-HS firmware and Windows tools
+    name: LinkE and LinkW firmware and Windows tools
     outputs:
       version: ${{ steps.version.outputs.version }}
     runs-on: windows-latest
@@ -38,16 +38,18 @@ jobs:
           curl.exe -fsSL --retry 3 -o $archive 'https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v13.2.0-2/xpack-riscv-none-elf-gcc-13.2.0-2-win32-x64.zip'
           if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne '28ce9f0cfa09f8d4c638a59fb4e17e3f61c80c47e46f11b2ba505a2a3db602f8') {throw 'GCC checksum mismatch'}
           tar.exe -xf $archive -C $env:RUNNER_TEMP
-      - name: Build firmware, WPF GUI and CLI, then check outputs
+      - name: Build LinkE and LinkW applications, Windows tools and verify images
         shell: pwsh
         run: |
           $gcc = "$env:RUNNER_TEMP/xpack-riscv-none-elf-gcc-13.2.0-2/bin/riscv-none-elf-"
           # USB descriptor, GUI and artifact use the same version.
-          ./WCHLink-Mul/build.ps1 -Gcc $gcc -AppOnly
+          ./WCHLink-Mul/build.ps1 -Board LinkE -Gcc $gcc -AppOnly
+          ./WCHLink-Mul/build.ps1 -Board LinkW -Gcc $gcc -AppOnly
           ./PCSoftware/build-host.ps1
           ./PCSoftware/check.ps1
           if ((Get-Content WCHLink-Mul/VERSION -Raw).Trim() -ne $env:PROBE_VERSION) {throw 'Version mismatch'}
-          New-Item -ItemType Directory -Path out | Out-Null
+          New-Item -ItemType Directory -Path out/LinkW -Force | Out-Null
+          Copy-Item dist/LinkW/LinkW-BLE.bin,dist/LinkW/VERSION,dist/LinkW/SHA256SUMS out/LinkW
           Copy-Item dist/LinkE-HS.bin,dist/LinkE-GUI.exe,dist/LinkE-Monitor.exe,dist/linkectl.exe,dist/LinkE.dll,dist/chip-id.csv,dist/*.cfg,WCHLink-Mul/VERSION,README.md out
           Get-ChildItem out -File | Get-FileHash | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content out/SHA256SUMS -Encoding ascii
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -115,6 +117,9 @@ jobs:
           ./PCSoftware/check.ps1
           ./PCSoftware/pack-windows.ps1
           Expand-Archive dist/packages/LinkE-HS-Windows.zip -DestinationPath verify
+          ./verify/LinkE-HS/linkectl.exe ble verify
+          if ($LASTEXITCODE) {throw 'Packaged LinkW failed verification'}
+          if ((Get-FileHash verify/LinkE-HS/LinkW/LinkW-BLE.bin).Hash -ne (Get-FileHash dist/packages/LinkW-BLE.bin).Hash) {throw 'LinkW asset mismatch'}
           ./verify/LinkE-HS/linkectl.exe lookup WCH-SDI 0x4172052D
           if ($LASTEXITCODE) {throw 'CLI test failed'}
           ./Openocd/test-windows.ps1 -Directory verify/LinkE-HS/OpenOCD
@@ -124,7 +129,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "v$env:PROBE_VERSION"
-          $files = @('dist/packages/LinkE-HS-Windows.zip','dist/packages/LinkE-HS.bin','dist/packages/SHA256SUMS')
+          $files = @('dist/packages/LinkE-HS-Windows.zip','dist/packages/LinkE-HS.bin','dist/packages/LinkW-BLE.bin','dist/packages/SHA256SUMS')
           $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" | ConvertFrom-Json
           if ($LASTEXITCODE) {throw 'Could not check existing tag'}
           $existing = $tags | Where-Object { $_.ref -eq "refs/tags/$tag" }
@@ -133,6 +138,6 @@ jobs:
             gh release view $tag --json url
             if ($LASTEXITCODE) {throw 'Tag already exists without a release'}
           } else {
-            $notes = "Windows 用户请下载 LinkE-HS-Windows.zip，包含C# WPF 上位机 LinkE-GUI.exe、批量监视器 LinkE-Monitor.exe、探针固件和 OpenOCD。上位机使用 Windows 的 .NET Framework 4.7.2 或更高版本。仅升级探针可下载 LinkE-HS.bin。首次使用请先阅读 README 的供电说明。"
+            $notes = "Windows 用户请下载 LinkE-HS-Windows.zip，包含 LinkE-GUI、LinkE-Monitor、linkectl、OpenOCD 和两款探针的 IAP 应用。保留整包的 LinkW 子目录。单独升级时，WCH-LinkE 使用 LinkE-HS.bin，WCH-LinkW 使用 LinkW-BLE.bin（实验版），切勿混刷。上位机需要 .NET Framework 4.7.2 或更高版本。首次使用请先阅读 README 的供电说明。"
             gh release create $tag @files --target $env:GITHUB_SHA --title "LinkE-HS $tag" --notes $notes
           }

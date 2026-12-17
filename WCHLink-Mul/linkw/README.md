@@ -4,9 +4,15 @@ LinkE 和 LinkW 共用 `WCHLink-Mul` 工程。用 `-Board` 选择板型，调试
 
 > **实板验证范围**　已通过 WCHISPStudio 原厂界面完整 HEX 写入和校验、原厂 IAP 应用写入、启动、USB FS 复合设备枚举、HID 状态读取和 OpenOCD 有线 SWD、JTAG 接口初始化。USB 串口已测试打开和切换 11 档波特率。已在 Windows 完成 LinkW 蓝牙配对、加密读取 ID、保存绑定，使用独立日志 HID 验证了配对事件。在 HPM 上读到 JTAG TAP `0x1000563D`、DTMCS `0x00007071` 和芯片 ID `0x11708141`。USB 和蓝牙同时在线时，已交替读取 JTAG 并验证调试口互斥。串口物理回环和无线烧写仍待验证。原厂固件及 ISP 模式不能使用下述 BLE 服务。
 
+## 下载发布版
+
+使用 [Windows 整包](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkE-HS-Windows.zip) 时请完整解压，保留 `LinkW/LinkW-BLE.bin`、`LinkW/VERSION` 和 `LinkW/SHA256SUMS`。在根目录执行 `.\linkectl.exe ble verify` 可离线检查版本、文件头和 SHA-256。打开 **LinkE-GUI → 探针维护 → 下载器管理**，核对型号和待写版本后更新。
+
+[单独下载 LinkW-BLE.bin](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkW-BLE.bin) 适用于原厂引导的在线升级。可对照同一 [Release](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest) 的 `SHA256SUMS` 核验。这个 BIN 从 `0x2000` 开始运行。需要从地址零烧录时，请用原厂引导在本地生成完整 HEX。
+
 ## 选择板型
 
-从仓库根目录运行 PowerShell。默认工具链是 MounRiver Studio 3 的 RISC-V GCC 12，芯片 SDK 已放入 `WCHLink-Mul/vendor`。
+GitHub Actions 与 LinkE 使用同一正式版本号。本地版本为 `local年月日时分秒`。从仓库根目录运行 PowerShell。默认工具链是 MounRiver Studio 3 的 RISC-V GCC 12，芯片 SDK 已放入 `WCHLink-Mul/vendor`。
 
 ```powershell
 .\WCHLink-Mul\build.ps1 -Board LinkE

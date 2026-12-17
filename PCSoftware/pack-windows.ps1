@@ -9,6 +9,13 @@ try {
                       'linke.cfg','swd.cfg','wch-sdi.cfg','arm-id.cfg','wch-id.cfg') {
         Copy-Item -LiteralPath "dist/$file" -Destination $app
     }
+    $withLinkW=$env:GITHUB_ACTIONS -eq 'true' -or (Test-Path dist/LinkW/LinkW-BLE.bin)
+    if ($withLinkW) {
+        & ./dist/linkectl.exe ble verify
+        if ($LASTEXITCODE) {throw 'Refusing to package an invalid LinkW image'}
+        New-Item -ItemType Directory -Path "$app/LinkW" | Out-Null
+        Copy-Item -LiteralPath dist/LinkW/LinkW-BLE.bin,dist/LinkW/VERSION,dist/LinkW/SHA256SUMS -Destination "$app/LinkW/"
+    }
     Copy-Item PCSoftware/package-wch.ps1,Openocd/flash-hpm5e31.ps1,Openocd/hpm5e31_ec_io.cfg "$app/"
     New-Item -ItemType Directory -Path "$app/images" | Out-Null
     Copy-Item PCSoftware/docs/linke-board.png,PCSoftware/docs/linke-schematic.png,PCSoftware/docs/linke-gui.png "$app/images/"
@@ -37,7 +44,8 @@ try {
     $version=$label -creplace '^v',''
     Set-Content "$app/VERSION" $version -Encoding ascii
     foreach ($file in Get-ChildItem -LiteralPath $app -File -Recurse) {
-        if ($file.Extension -match '^\.(hex|ihex|bin|elf|log|axf|s19|srec|dump|map|dfu)$' -and $file.FullName -ne "$app\LinkE-HS.bin") {
+        if ($file.Extension -match '^\.(hex|ihex|bin|elf|log|axf|s19|srec|dump|map|dfu)$' -and
+            $file.FullName -notin @("$app\LinkE-HS.bin","$app\LinkW\LinkW-BLE.bin")) {
             throw "Unexpected file in release: $($file.Name)"
         }
     }
@@ -45,7 +53,12 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,"$stage.zip")
     Copy-Item -LiteralPath "$stage.zip" -Destination $zip -Force
     Copy-Item dist/LinkE-HS.bin dist/packages/LinkE-HS.bin -Force
-    Get-FileHash $zip,dist/packages/LinkE-HS.bin | ForEach-Object {
+    $assets=@($zip,'dist/packages/LinkE-HS.bin')
+    if ($withLinkW) {
+        Copy-Item "$app/LinkW/LinkW-BLE.bin" dist/packages/LinkW-BLE.bin -Force
+        $assets+='dist/packages/LinkW-BLE.bin'
+    }
+    Get-FileHash -LiteralPath $assets | ForEach-Object {
         "$($_.Hash)  $(Split-Path $_.Path -Leaf)"
     } | Set-Content dist/packages/SHA256SUMS -Encoding ascii
     Write-Host "Packaged LinkE-HS $label"

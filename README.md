@@ -1,10 +1,12 @@
 # WCHLinkE-HS 使用指南
 
-[**下载 Windows 整包**](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkE-HS-Windows.zip) · [仅下载探针固件](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkE-HS.bin) · [历史版本](https://github.com/Z-o-o-d/WCHLinkE-HS/releases)
+[**下载 Windows 整包**](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkE-HS-Windows.zip) · [LinkE 固件](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkE-HS.bin) · [LinkW 固件](https://github.com/Z-o-o-d/WCHLinkE-HS/releases/latest/download/LinkW-BLE.bin) · [历史版本](https://github.com/Z-o-o-d/WCHLinkE-HS/releases)
 
 适用于 **WCH-LinkE-R0-1v3（CH32V305）**。刷入 LinkE-HS 后，同一份固件可使用 JTAG、ARM-SWD 或 WCH-SDI，并可同时查看串口日志。请先对照实物确认板型。
 
 使用 **WCH-LinkW（CH32V208）** 请看 [选择编译板型、蓝牙配对与 OpenOCD 连接](WCHLink-Mul/linkw/README.md)。无线版处于实验阶段，两种板型的固件不能混刷。
+
+用上位机升级时，请解压整个 Windows 压缩包，保留 `LinkW` 子目录。每次发布的两款应用共用版本号。单独下载的 BIN 适用于对应型号的原厂 IAP。完整 USB ISP HEX 需在本地用原厂文件生成。
 
 ![WCH-LinkE-R0-1v3 正反面，左侧可见 IAP 键，右侧可见 SWCLK、SWDIO、GND 和电源丝印](PCSoftware/docs/linke-board.png)
 
